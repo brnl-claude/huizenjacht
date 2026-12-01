@@ -26,6 +26,15 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.30.0',
+    date: '2026-12-01',
+    title: 'Documenten als vaste notitie',
+    changes: [
+      'Wat de documenten over een punt zeggen staat nu als vaste notitie onder het punt. De knop Overnemen is weg.',
+      'Het oordeel uit de documenten is omcirkeld: de rand van ok, twijfel of probleem kleurt, maar de knop staat niet aan tot je hem zelf aantikt.',
+    ],
+  },
+  {
     version: '0.29.2',
     date: '2026-11-28',
     title: 'Knoppen op de gedeelde pagina',

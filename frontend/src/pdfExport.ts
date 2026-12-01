@@ -679,8 +679,7 @@ function checklist(categories: ChecklistCategory[], answers: Answers[], numbers:
         })
       }
       const pre = item.vooraf
-      const taken = answers.some((a) => a.data.checklist?.[item.id]?.v)
-      if (pre && !taken && (pre.oordeel || pre.antwoord)) {
+      if (pre && (pre.oordeel || pre.antwoord)) {
         notes.push({
           ...(withIcon('files', C.purple, {
             text: [

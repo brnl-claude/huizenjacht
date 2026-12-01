@@ -5,6 +5,7 @@ import type { Media } from './media'
 
 export type CheckState = 'ok' | 'twijfel' | 'probleem'
 /** One person's answer to a checklist point; `v` when it was taken over from the documents. */
+// v: taken over from the documents (up to 0.29); no longer set, kept so old data stays valid.
 export type CheckEntry = { s?: CheckState; n?: string; v?: boolean }
 
 /** An answer to a checklist point that "Huizen beoordelen" found in the documents of a house. */
