@@ -26,6 +26,18 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.32.0',
+    date: '2026-12-01',
+    title: 'Inhoudsopgave en links naar tekst in het rapport',
+    changes: [
+      'Vegen tussen de tabs van een huis is weg: dat ging te vaak per ongeluk. Tik op de tabs om te wisselen. Vegen door de foto\'s werkt nog wel.',
+      'Elke tab onthoudt waar je was. Van het rapport naar de checklist en terug brengt je weer naar dezelfde plek in het rapport.',
+      'Bovenaan het rapport staat een inhoudsopgave; tik op een kop om erheen te gaan. Ben je verder gescrold, dan brengt de knop Inhoud rechtsonder je terug.',
+      'Selecteer tekst in het rapport en deel er een link naar: die opent het rapport precies daar, met de tekst geel gemarkeerd. Heeft het huis een openbare link, dan kun je ook die delen, voor wie niet kan inloggen.',
+      'De gedeelde pagina zonder inloggen heeft ook de inhoudsopgave.',
+    ],
+  },
+  {
     version: '0.31.0',
     date: '2026-12-01',
     title: 'Ondersteboven',

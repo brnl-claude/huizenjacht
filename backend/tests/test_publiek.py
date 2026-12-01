@@ -76,3 +76,35 @@ def test_public_photos_and_delete_house(tmp_path):
         assert client.get(f"{link['path']}/foto/0").content == b"jpg"
         client.delete("/api/houses/laan-1")
         assert client.get(link["path"]).status_code == 404
+
+
+def test_public_report_contents_and_marked_text(tmp_path):
+    reports = tmp_path / "reports"
+    (reports / "huizen").mkdir(parents=True)
+    (reports / "huizen" / "laan-2.md").write_text(
+        "---\nadres: Laan 2\n---\n# Laan 2\n\n## Dak & goten\n\nHet dak is **oud** en lekt.\n\n"
+        "## Fundering\n\nGeen bijzonderheden <b>.\n\n### Kelder\n\nDroog.\n"
+    )
+    with make_client(tmp_path, reports) as client:
+        client.post("/api/import/scan")
+        path = client.put("/api/houses/laan-2/publiek", json={}).json()["path"]
+        text = client.get(path).text
+        assert "<h2>Inhoud</h2>" in text
+        assert "<a href='#h-dak-goten'>Dak &amp; goten</a>" in text
+        assert "<h2 id='h-dak-goten'>Dak &amp; goten</h2>" in text
+        assert "<li class=sub><a href='#h-kelder'>Kelder</a></li>" in text
+        assert "id='t1' checked" in text
+        # Across bold text and with other whitespace than on the page.
+        marked = client.get(path, params={"tekst": "dak is oud\nen"}).text
+        assert "id='t2' checked" in marked and "id='t1' checked" not in marked
+        assert (
+            "Het <mark id='gemarkeerd'>dak is</mark> <strong><mark>oud</mark></strong>"
+            " <mark>en</mark> lekt." in marked
+        )
+        # Start and end of a longer piece, across paragraphs; escaped text stays escaped.
+        long = client.get(path, params={"tekst": "lekt.", "tot": "bijzonderheden <b>"}).text
+        assert "<mark id='gemarkeerd'>lekt.</mark>" in long
+        assert "<mark>Geen bijzonderheden &lt;b&gt;</mark>" in long
+        assert "<b>" not in long.split("<main>")[1]
+        gone = client.get(path, params={"tekst": "staat er niet"}).text
+        assert "staat niet (meer) in dit rapport" in gone and "<mark" not in gone

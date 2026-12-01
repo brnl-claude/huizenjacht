@@ -9,6 +9,7 @@ the bid, the viewing), own photos, videos and memos, documents, and who the owne
 
 import html
 import json
+import re
 import secrets
 from typing import Any
 from urllib.parse import quote
@@ -112,10 +113,106 @@ def _markdown(text: str) -> str:
     return md.render(text)
 
 
-def page(house: dict[str, Any], token: str, photos: int, base: str = "") -> str:
+_HEADING = re.compile(r"<(h[23])>(.*?)</\1>", re.S)
+_TAG = re.compile(r"(<[^>]*>)")
+
+
+def _slug(text: str, taken: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "kop"
+    slug, n = f"h-{base}", 2
+    while slug in taken:
+        slug, n = f"h-{base}-{n}", n + 1
+    taken.add(slug)
+    return slug
+
+
+def with_contents(report: str) -> str:
+    """The report with an id on each heading (h2, h3) and, with two or more, a table of
+    contents above it that links to them. Plain anchors: the page allows no scripts."""
+    taken: set[str] = set()
+    entries: list[tuple[str, str, str]] = []
+
+    def anchor(m: re.Match[str]) -> str:
+        text = html.unescape(_TAG.sub("", m.group(2))).strip()
+        if not text:
+            return m.group(0)
+        slug = _slug(text, taken)
+        entries.append((m.group(1), slug, text))
+        return f"<{m.group(1)} id='{slug}'>{m.group(2)}</{m.group(1)}>"
+
+    report = _HEADING.sub(anchor, report)
+    if len(entries) < 2:
+        return report
+    items = "".join(
+        f"<li{' class=sub' if level == 'h3' else ''}><a href='#{slug}'>{html.escape(text)}</a></li>"
+        for level, slug, text in entries
+    )
+    return f"<div class='toc'><h2>Inhoud</h2><ol>{items}</ol></div>{report}"
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def mark_quote(report: str, tekst: str, tot: str = "") -> str | None:
+    """The report (HTML) with the quoted text in <mark>, the first one with id 'gemarkeerd'; None
+    when it is not there. Matches like frontend/src/textLink.ts: whitespace does not count, so
+    the text may run across paragraphs, cells and links."""
+    start_text, end_text = _squash(tekst), _squash(tot)
+    if not start_text:
+        return None
+    parts = _TAG.split(report)
+    # Per non-whitespace character of the text: (part, position in the unescaped part).
+    texts = {i: html.unescape(p) for i, p in enumerate(parts) if i % 2 == 0}
+    where: list[tuple[int, int]] = []
+    chars: list[str] = []
+    for i, text in texts.items():
+        for j, c in enumerate(text):
+            if not c.isspace():
+                chars.append(c)
+                where.append((i, j))
+    flat = "".join(chars)
+    start = flat.find(start_text)
+    if start < 0:
+        return None
+    end = start + len(start_text)
+    if end_text:
+        at = flat.find(end_text, end)
+        if at < 0:
+            return None
+        end = at + len(end_text)
+    spans: dict[int, list[int]] = {}
+    for i, j in where[start:end]:
+        span = spans.setdefault(i, [j, j])
+        span[1] = j
+    first = True
+    for i, (a, b) in sorted(spans.items()):
+        text = texts[i]
+        mark = "<mark id='gemarkeerd'>" if first else "<mark>"
+        first = False
+        parts[i] = (
+            html.escape(text[:a], quote=False)
+            + mark
+            + html.escape(text[a : b + 1], quote=False)
+            + "</mark>"
+            + html.escape(text[b + 1 :], quote=False)
+        )
+    return "".join(parts)
+
+
+def page(
+    house: dict[str, Any],
+    token: str,
+    photos: int,
+    base: str = "",
+    tekst: str = "",
+    tot: str = "",
+) -> str:
     """The tabs Overzicht and Rapport of the app, read-only. Switching tabs works without
     scripts (radio buttons), since the page allows none. `base` (https://host) makes the
-    link preview in WhatsApp and the like absolute."""
+    link preview in WhatsApp and the like absolute. With `tekst` (and `tot`, see
+    frontend/src/textLink.ts) the page opens on the report with that text marked; the link
+    ends in #gemarkeerd so the browser scrolls to it."""
     f = fields(house)
     e = html.escape
     address = str(f.get("adres") or f.get("titel") or "Een huis")
@@ -159,13 +256,25 @@ def page(house: dict[str, Any], token: str, photos: int, base: str = "") -> str:
         )
         parts.append(f"<div class='photos'>{imgs}</div>")
     body = str(house.get("reportBody") or "").strip()
+    report = _markdown(body) if body else ""
+    note = ""
+    if report and tekst.strip():
+        # Before the table of contents, so a heading is found in the text, not there.
+        marked = mark_quote(report, tekst, tot)
+        if marked is None:
+            note = "<p class='muted note'>De gelinkte tekst staat niet (meer) in dit rapport.</p>"
+        else:
+            report = marked
+    report = with_contents(report) if report else ""
+    on_report = bool(tekst.strip())
     parts.append(
-        "<input type='radio' name='tab' id='t1' checked><input type='radio' name='tab' id='t2'>"
+        f"<input type='radio' name='tab' id='t1'{'' if on_report else ' checked'}>"
+        f"<input type='radio' name='tab' id='t2'{' checked' if on_report else ''}>"
         "<nav><label for='t1'>Overzicht</label><label for='t2'>Rapport</label></nav>"
         f"<div class='pane p1'>{_overview(f)}</div>"
         "<div class='pane p2'>"
         + (
-            f"<article class='report'>{_markdown(body)}</article>"
+            f"{note}<article class='report'>{report}</article>"
             if body
             else "<section><p class='muted'>Bij dit huis hoort geen rapport.</p></section>"
         )
@@ -322,6 +431,12 @@ box-shadow:0 2px 8px rgb(0 0 0/6%);overflow-wrap:anywhere}.report img{max-width:
 .report table{border-collapse:collapse;display:block;overflow-x:auto}
 .report th,.report td{border:1px solid var(--line);padding:4px 8px;text-align:left}
 a{color:var(--link)}
+.toc{border-bottom:1px solid var(--line);padding:8px 0 12px}.toc h2{font-size:1.05rem}
+.toc ol{margin:0;padding-left:1.4rem;columns:2 240px;column-gap:28px}
+.toc li{break-inside:avoid;padding:2px 0}.toc li.sub{list-style:none;font-size:.92em}
+.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}
+.report :is(h2,h3),mark{scroll-margin-top:80px}
+mark{background:#ffe27a;color:#1b1300;border-radius:2px}.note{margin:0 0 12px}
 .actions{display:flex;margin:12px -8px 0;padding-top:8px;border-top:1px solid var(--line)}
 .actions a{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;
 padding:8px 2px;border-radius:8px;color:var(--link);font-size:.75rem;font-weight:600;

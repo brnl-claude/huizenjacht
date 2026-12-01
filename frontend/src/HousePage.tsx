@@ -1,5 +1,5 @@
 import { navigate } from './nav'
-import { useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -31,6 +31,7 @@ import {
   X,
   Zap,
   Share2,
+  TableOfContents,
 } from 'lucide-react'
 import { api } from './api'
 import {
@@ -71,6 +72,7 @@ import {
   type Status,
 } from './house'
 import { neighbours, rememberedView } from './houseList'
+import { highlight, parseQuote, quoteOf, quoteQuery, rangeOf, type Quote } from './textLink'
 import { ListingOverlay, overlayClick } from './ListingOverlay'
 import { DocumentViewer } from './DocumentViewer'
 import { exportPdf } from './pdfExport'
@@ -88,29 +90,6 @@ const TABS = [
   { id: 'documenten', label: 'Documenten' },
 ] as const
 
-/** Swiping left or right on a house moves to the next or previous tab. */
-function useTabSwipe(onSwipe: (step: 1 | -1) => void) {
-  const start = useRef<{ x: number; y: number; t: number } | null>(null)
-  return {
-    onTouchStart(e: TouchEvent) {
-      start.current = e.touches.length === 1 && swipeAllowed(e.target, e.currentTarget)
-        ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp }
-        : null
-    },
-    onTouchEnd(e: TouchEvent) {
-      const from = start.current
-      start.current = null
-      if (!from || e.changedTouches.length !== 1) return
-      const dx = e.changedTouches[0].clientX - from.x
-      const dy = e.changedTouches[0].clientY - from.y
-      if (isTabSwipe(dx, dy, e.timeStamp - from.t)) onSwipe(dx < 0 ? 1 : -1)
-    },
-    onTouchCancel() {
-      start.current = null
-    },
-  }
-}
-
 /** With a large font the tabs scroll sideways; keep the open one in sight. */
 function showActiveTab(nav: HTMLElement | null) {
   const a = nav?.querySelector<HTMLElement>('a.active')
@@ -119,25 +98,25 @@ function showActiveTab(nav: HTMLElement | null) {
   }
 }
 
-/** A quick, mostly sideways stroke; scrolling down the page with a slight angle is not one. */
-export function isTabSwipe(dx: number, dy: number, ms: number): boolean {
-  return Math.abs(dx) >= 70 && Math.abs(dx) > 2 * Math.abs(dy) && ms < 800
+/** Each tab of a house keeps its own place: to the checklist and back to the report returns
+ * to where you were in the report. Forgotten when you leave the house. */
+function useTabScroll(active: string, skip: boolean) {
+  const places = useRef(new Map<string, number>())
+  const current = useRef(active)
+  useEffect(() => {
+    const onScroll = () => places.current.set(current.current, window.scrollY)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  useLayoutEffect(() => {
+    if (current.current === active) return
+    current.current = active
+    // A link to a piece of the report scrolls there itself.
+    if (!skip) window.scrollTo(0, places.current.get(active) ?? 0)
+  }, [active, skip])
 }
 
-/** Not on things that use a sideways stroke themselves: photos, sliders, fields, open
- * windows and anything that scrolls sideways (wide tables, the tab bar on a small phone). */
-function swipeAllowed(target: EventTarget | null, root: EventTarget | null): boolean {
-  let el = target instanceof Element ? target : null
-  if (!el || el.closest('dialog, input, textarea, select, .hero-photo-wrap, [data-no-swipe]')) return false
-  if (window.getSelection()?.toString()) return false
-  while (el && el !== root) {
-    if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return false
-    el = el.parentElement
-  }
-  return true
-}
-
-export function HousePage({ id, tab }: { id: string; tab: string | null }) {
+export function HousePage({ id, tab, query = null }: { id: string; tab: string | null; query?: string | null }) {
   const { houses, loading, update, compare, toggleCompare, template, withStandard, people, me, notify } = useStore()
   const [exporting, setExporting] = useState(false)
   const house = houses.find((h) => h.id === id)
@@ -164,15 +143,10 @@ export function HousePage({ id, tab }: { id: string; tab: string | null }) {
       setHeroGone(false)
     }
   }, [hero])
-  const [slide, setSlide] = useState<{ tab: string; from: 'left' | 'right' } | null>(null)
-  const swipe = useTabSwipe((step) => {
-    const at = TABS.findIndex((t) => t.id === (tab ?? 'overzicht'))
-    const next = TABS[Math.max(0, at) + step]
-    if (!next) return
-    setSlide({ tab: next.id, from: step > 0 ? 'right' : 'left' })
-    navigate(`#/huis/${encodeURIComponent(id)}/${next.id}`)
-  })
   const documents = useDocuments(house)
+  const active = TABS.find((t) => t.id === tab)?.id ?? 'overzicht'
+  const quote = active === 'rapport' ? parseQuote(query) : null
+  useTabScroll(active, !!quote)
   const [viewing, setViewing] = useState<Document | null>(null)
   if (loading) return <div className="loading">Laden…</div>
   if (!house) {
@@ -185,7 +159,6 @@ export function HousePage({ id, tab }: { id: string; tab: string | null }) {
       </div>
     )
   }
-  const active = TABS.find((t) => t.id === tab)?.id ?? 'overzicht'
   const categories = checklistFor(house, template, withStandard)
   // Numbered over the whole list, with the standard list, so no switch changes a number.
   const numbers = pointNumbers(withStandard ? categories : checklistFor(house, template, true), categories)
@@ -194,7 +167,7 @@ export function HousePage({ id, tab }: { id: string; tab: string | null }) {
   const stuck = active !== 'overzicht' || heroGone
 
   return (
-    <div className={`page house-page${active === 'overzicht' ? '' : ' tabbed'}`} {...swipe}>
+    <div className={`page house-page${active === 'overzicht' ? '' : ' tabbed'}`}>
       {/* Only the overview shows the big header; the other tabs start as if scrolled down. */}
       {active === 'overzicht' && (
       <>
@@ -336,10 +309,10 @@ export function HousePage({ id, tab }: { id: string; tab: string | null }) {
       </nav>
       </div>
 
-      <div key={active} className={`house-tab${slide?.tab === active ? ` slide-from-${slide.from}` : ''}`}>
+      <div key={active} className="house-tab">
         {active === 'overzicht' && <Overview house={house} />}
         {active === 'checklist' && <Checklist house={house} categories={categories} numbers={numbers} documents={documents} onOpen={setViewing} />}
-        {active === 'rapport' && <Report house={house} />}
+        {active === 'rapport' && <Report house={house} quote={quote} />}
         {active === 'notities' && <MyReview house={house} />}
         {active === 'documenten' && <Documents house={house} documents={documents} onOpen={setViewing} />}
       </div>
@@ -1214,8 +1187,69 @@ function formatDate(value: string): string {
     : value
 }
 
-function Report({ house }: { house: House }) {
+/** Scroll so that something `top` pixels from the top of the window shows just under the
+ * sticky address and tabs, or `extra` pixels lower. */
+function scrollUnderBars(top: number, extra = 12) {
+  const bars = document.querySelector('.house-sticky')?.getBoundingClientRect().bottom ?? 0
+  const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  window.scrollTo({ top: Math.max(0, window.scrollY + top - bars - extra), behavior: smooth ? 'smooth' : 'auto' })
+}
+
+type Heading = { text: string; level: 2 | 3 }
+
+/** The headings (## and ###) of a report in Markdown, outside code blocks, as plain text. */
+export function reportHeadings(body: string): Heading[] {
+  const found: Heading[] = []
+  let fence = false
+  for (const line of body.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence
+    const m = !fence && /^ {0,3}(#{2,3})\s+(.*?)\s*#*\s*$/.exec(line)
+    if (!m) continue
+    const text = m[2].replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim()
+    if (text) found.push({ text, level: m[1].length as 2 | 3 })
+  }
+  return found
+}
+
+/** The heading in the rendered report: by its text, or else by its place. */
+function headingElement(root: HTMLElement | null, headings: Heading[], i: number): HTMLElement | undefined {
+  const els = [...(root?.querySelectorAll<HTMLElement>('h2, h3') ?? [])]
+  const plain = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const same = els.filter((el) => plain(el.textContent ?? '') === plain(headings[i].text))
+  const nth = headings.slice(0, i).filter((h) => h.text === headings[i].text).length
+  return same[nth] ?? els[i]
+}
+
+function Report({ house, quote }: { house: House; quote: Quote | null }) {
   const body = house.record.reportBody
+  const article = useRef<HTMLElement>(null)
+  const tocRef = useRef<HTMLElement>(null)
+  // From the text, so the table of contents is there in the first render: added later it would
+  // push the report down after the tab restored its place.
+  const headings = useMemo(() => reportHeadings(body ?? ''), [body])
+  const [tocGone, setTocGone] = useState(false)
+  const [missing, setMissing] = useState(false)
+
+  // A link to a piece of text: mark it and scroll to it.
+  useLayoutEffect(() => {
+    const root = article.current
+    if (!root || !quote) return
+    const range = rangeOf(root, quote)
+    highlight(range)
+    setMissing(!range)
+    if (range) scrollUnderBars(range.getBoundingClientRect().top, window.innerHeight / 5)
+    return () => highlight(null)
+  }, [body, quote?.tekst, quote?.tot]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toc = headings.length >= 2
+  useEffect(() => {
+    const el = tocRef.current
+    if (!el) return
+    const observer = new IntersectionObserver(([e]) => setTocGone(!e.isIntersecting && e.boundingClientRect.top < 0))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [toc])
+
   if (!body) {
     return (
       <div className="panel">
@@ -1228,22 +1262,168 @@ function Report({ house }: { house: House }) {
     )
   }
   return (
-    <article className="panel report markdown">
-      <p className="muted small report-source">
-        Bron: {house.record.source === 'upload' ? 'geüpload' : 'rapporten-repo'} ·{' '}
-        {house.record.sourcePath} · bijgewerkt{' '}
-        {new Date(house.record.updatedAt).toLocaleDateString('nl-NL')}
-      </p>
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        components={{ a: (props) => <a {...props} target="_blank" rel="noreferrer" /> }}
-      >
-        {body}
-      </Markdown>
-    </article>
+    <>
+      {missing && (
+        <p className="panel report-missing muted small">
+          <AlertTriangle size={15} aria-hidden="true" /> De gelinkte tekst staat niet (meer) in dit rapport.
+        </p>
+      )}
+      {toc && (
+        <nav ref={tocRef} className="panel report-toc" aria-label="Inhoud van het rapport">
+          <h2>Inhoud</h2>
+          <ol>
+            {headings.map((h, i) => (
+              <li key={i} className={h.level === 3 ? 'sub' : undefined}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = headingElement(article.current, headings, i)
+                    if (el) scrollUnderBars(el.getBoundingClientRect().top)
+                  }}
+                >
+                  {h.text}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      <article ref={article} className="panel report markdown">
+        <p className="muted small report-source">
+          Bron: {house.record.source === 'upload' ? 'geüpload' : 'rapporten-repo'} ·{' '}
+          {house.record.sourcePath} · bijgewerkt{' '}
+          {new Date(house.record.updatedAt).toLocaleDateString('nl-NL')}
+        </p>
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          components={{ a: (props) => <a {...props} target="_blank" rel="noreferrer" /> }}
+        >
+          {body}
+        </Markdown>
+      </article>
+      <QuoteBar house={house} article={article} tocShortcut={toc && tocGone} onToc={() => tocRef.current && scrollUnderBars(tocRef.current.getBoundingClientRect().top)} />
+    </>
   )
 }
 
+/** Select text in the report and a bar appears at the bottom to share a link to it: the link
+ * opens the report at that text, marked. Also the way back to the table of contents. */
+function QuoteBar({
+  house,
+  article,
+  tocShortcut,
+  onToc,
+}: {
+  house: House
+  article: React.RefObject<HTMLElement | null>
+  tocShortcut: boolean
+  onToc: () => void
+}) {
+  const { notify } = useStore()
+  const [picked, setPicked] = useState<Quote | null>(null)
+  const [publicPath, setPublicPath] = useState<string | null | undefined>(undefined)
+  // Tapping the bar on a phone first clears the selection; the bar must stay for that tap.
+  const holding = useRef(false)
+
+  useEffect(() => {
+    let timer: number | undefined
+    const onChange = () => {
+      const sel = window.getSelection()
+      const root = article.current
+      window.clearTimeout(timer)
+      if (sel && !sel.isCollapsed && sel.rangeCount && root?.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        const q = quoteOf(sel.toString())
+        if (q) setPicked(q)
+      } else {
+        timer = window.setTimeout(() => {
+          if (!holding.current) setPicked(null)
+        }, 500)
+      }
+    }
+    document.addEventListener('selectionchange', onChange)
+    return () => {
+      document.removeEventListener('selectionchange', onChange)
+      window.clearTimeout(timer)
+    }
+  }, [article])
+
+  // Whether this house has a link for people without an account; asked once, when needed.
+  useEffect(() => {
+    if (!picked || publicPath !== undefined) return
+    api
+      .publicLink(house.id)
+      .then((l) => setPublicPath(l?.path ?? null))
+      .catch(() => setPublicPath(null))
+  }, [picked, publicPath, house.id])
+
+  if (!picked) {
+    return tocShortcut ? (
+      <button type="button" className="toc-shortcut" onClick={onToc}>
+        <TableOfContents size={16} aria-hidden="true" /> Inhoud
+      </button>
+    ) : null
+  }
+
+  const send = (url: string) => {
+    holding.current = false
+    const text = `„${picked.tekst}${picked.tot ? ` … ${picked.tot}` : ''}”`
+    const done = () => {
+      setPicked(null)
+      window.getSelection()?.removeAllRanges()
+    }
+    if ('share' in navigator && matchMedia('(pointer: coarse)').matches) {
+      navigator.share({ title: displayAddress(house), text, url }).then(done, () => undefined)
+    } else {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => {
+          notify('Link naar deze tekst gekopieerd.')
+          done()
+        })
+        .catch(() => notify('Kopiëren lukte niet.', 'error'))
+    }
+  }
+  const query = quoteQuery(picked)
+  const appUrl = `${location.origin}${location.pathname}#/huis/${encodeURIComponent(house.id)}/rapport?${query}`
+  return (
+    <div
+      className="quote-bar"
+      role="toolbar"
+      aria-label="Link naar de geselecteerde tekst"
+      onPointerDown={() => (holding.current = true)}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <span className="quote-bar-label">
+        <Share2 size={16} aria-hidden="true" /> Link naar deze tekst
+      </span>
+      <button type="button" className="btn btn-primary" onClick={() => send(appUrl)} data-tip="Voor wie in Huizenjacht kan inloggen">
+        Link
+      </button>
+      {publicPath && (
+        <button
+          type="button"
+          className="btn"
+          onClick={() => send(`${location.origin}${publicPath}?${query}#gemarkeerd`)}
+          data-tip="Via de gedeelde pagina, voor iedereen zonder inloggen"
+        >
+          Openbare link
+        </button>
+      )}
+      <button
+        type="button"
+        className="btn btn-ghost"
+        aria-label="Sluiten"
+        onClick={() => {
+          holding.current = false
+          setPicked(null)
+          window.getSelection()?.removeAllRanges()
+        }}
+      >
+        <X size={16} />
+      </button>
+    </div>
+  )
+}
 
 /** Other people's value for one thing, as small badges in their colour. */
 function TheirValues({ house, value }: { house: House; value: (o: Other) => string | undefined }) {
