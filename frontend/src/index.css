@@ -2885,8 +2885,24 @@ a[aria-label],
   color: var(--muted);
   font-size: 0.8rem;
 }
-.prefill-take {
-  margin-left: auto;
+.prefill-text {
+  color: var(--text);
+}
+/* The judgement from the documents: a ring around the button, not the button switched on. */
+.check-btn.ok.suggested {
+  border-color: var(--ok);
+  box-shadow: inset 0 0 0 1px var(--ok);
+  color: var(--ok);
+}
+.check-btn.twijfel.suggested {
+  border-color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--warn);
+  color: var(--warn);
+}
+.check-btn.probleem.suggested {
+  border-color: var(--bad);
+  box-shadow: inset 0 0 0 1px var(--bad);
+  color: var(--bad);
 }
 
 /* Documents of a house, from the reports repository */
