@@ -799,8 +799,8 @@ function Checklist({
               {prefilled} {prefilled === 1 ? 'punt' : 'punten'} vooraf ingevuld uit de documenten
             </strong>
             <p className="muted small">
-              Grijs gestippeld staat wat de documenten zeggen. Dat telt niet als jullie antwoord: kijk
-              het na en neem het over, of vul zelf in.
+              Grijs gestippeld staat wat de documenten zeggen. Een omcirkelde knop is het oordeel uit
+              de documenten: dat telt niet als jullie antwoord, tik zelf ok, twijfel of probleem aan.
             </p>
             {documents.length > 0 && (
               <p className="muted small prefill-documents">
@@ -994,9 +994,12 @@ function CheckRow({
             <button
               key={s.id}
               type="button"
-              className={`check-btn ${s.id} ${entry?.s === s.id ? 'on' : ''}`}
+              className={`check-btn ${s.id} ${entry?.s === s.id ? 'on' : ''} ${
+                prefill?.oordeel === s.id && entry?.s !== s.id ? 'suggested' : ''
+              }`}
               aria-pressed={entry?.s === s.id}
-              aria-label={s.label}
+              aria-label={prefill?.oordeel === s.id ? `${s.label} (voorstel uit de documenten)` : s.label}
+              title={prefill?.oordeel === s.id ? 'Voorstel uit de documenten' : undefined}
               onClick={() => onChange({ ...entry, s: entry?.s === s.id ? undefined : s.id })}
             >
               <s.icon size={18} />
@@ -1014,18 +1017,7 @@ function CheckRow({
           </button>
         </div>
       </div>
-      {prefill && !entry?.v && (prefill.oordeel || prefill.antwoord || prefill.bron) && (
-        <PrefillNote
-          prefill={prefill}
-          taken={Boolean(entry?.s)}
-          onTake={() => {
-            const fromDocs = [prefill.antwoord, prefill.bron && `Bron: ${prefill.bron}`].filter(Boolean).join(' ')
-            const n = [entry?.n, fromDocs].filter(Boolean).join('\n')
-            onChange({ s: prefill.oordeel ?? entry?.s, n: n || undefined, v: true })
-            if (n) setNoteOpen(true)
-          }}
-        />
-      )}
+      {prefill && (prefill.antwoord || prefill.bron) && <PrefillNote prefill={prefill} />}
       {theirs.length > 0 && (
         <ul className="check-others">
           {theirs.map(({ person, entry: e }) => {
@@ -1108,26 +1100,18 @@ function fitHeight(el: HTMLTextAreaElement | null) {
   el.style.height = `${el.scrollHeight + border}px`
 }
 
-/** What the documents say about a point: not anyone's answer until someone takes it over. */
-function PrefillNote({ prefill, taken, onTake }: { prefill: Prefill; taken: boolean; onTake: () => void }) {
-  const state = STATES.find((s) => s.id === prefill.oordeel)
+/**
+ * What the documents say about a point: a fixed note that nobody edits. The judgement the
+ * documents give is not shown here but as a ring around the matching button above.
+ */
+function PrefillNote({ prefill }: { prefill: Prefill }) {
   return (
     <div className="check-prefill">
       <span className="prefill-label">
         <FileText size={14} /> Uit de documenten
       </span>
-      {state && (
-        <span className={`other-state ${state.id}`}>
-          <state.icon size={14} /> {state.label}
-        </span>
-      )}
-      {prefill.antwoord && <span className="other-note">{prefill.antwoord}</span>}
+      {prefill.antwoord && <span className="prefill-text">{prefill.antwoord}</span>}
       {prefill.bron && <span className="prefill-source">Bron: {prefill.bron}</span>}
-      {!taken && (
-        <button type="button" className="btn btn-small btn-ghost prefill-take" onClick={onTake}>
-          Overnemen
-        </button>
-      )}
     </div>
   )
 }
