@@ -18,6 +18,15 @@ meerdere tegelijk). De app stuurt ze naar `/api/share` op je server, het share t
 PWA; daar kies je bij welk huis (en checklistpunt) ze horen. Met Chrome doet Chrome dat met zijn
 eigen login; in de WebView verstuurt de app ze zelf met de login van de app.
 
+## Ondersteboven
+
+Naast de zoekknop bovenin staat in de app een knop die Huizenjacht 180 graden draait, voor
+telefoons waarvan auto-rotate niet ondersteboven gaat. De app onthoudt het (`UpsideDown`). In de
+WebView draait hij meteen; Chrome neemt de stand alleen bij het openen over, dus daar opent de
+pagina `huizenjacht://draai?aan=1` (`UpsideDownActivity`) en opent de app Huizenjacht opnieuw,
+gedraaid, op dezelfde pagina. In een gewone browser staat de knop er niet: een webpagina mag de
+stand alleen schermvullend vastzetten.
+
 ## Chrome of de eigen WebView
 
 Met Chrome op het toestel (of Edge of Samsung Internet; standaardbrowser hoeft niet) opent de
