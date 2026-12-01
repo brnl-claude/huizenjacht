@@ -139,6 +139,7 @@ public class WebViewActivity extends Activity {
         root.addView(mRefresh, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        setRequestedOrientation(UpsideDown.activityOrientation(UpsideDown.isOn(this)));
         mErrorScreen = new LoadErrorScreen(this, root, this::retry);
         fitSystemBars(root, themeColor);
         watchNetwork();
@@ -147,7 +148,8 @@ public class WebViewActivity extends Activity {
         if (savedInstanceState != null) {
             mWebView.restoreState(savedInstanceState);
         } else {
-            mWebView.loadUrl(mServer + "/");
+            mWebView.loadUrl(UpsideDown.startUrl(mServer, this,
+                    getIntent().getStringExtra(UpsideDownActivity.EXTRA_PAGE)));
             share(getIntent());
         }
     }
@@ -220,8 +222,16 @@ public class WebViewActivity extends Activity {
                 && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addWebMessageListener(mWebView, "HuizenjachtAndroid", appOrigin,
                     (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
-                        if (isMainFrame) {
-                            mInnerScrolled = "inner-scrolled".equals(message.getData());
+                        if (!isMainFrame) return;
+                        String data = message.getData();
+                        if (UpsideDown.MESSAGE_ON.equals(data)
+                                || UpsideDown.MESSAGE_OFF.equals(data)) {
+                            // The button next to search: turn the app at once.
+                            boolean on = UpsideDown.MESSAGE_ON.equals(data);
+                            UpsideDown.save(this, on);
+                            setRequestedOrientation(UpsideDown.activityOrientation(on));
+                        } else {
+                            mInnerScrolled = "inner-scrolled".equals(data);
                         }
                     });
             WebViewCompat.addDocumentStartJavaScript(mWebView, PULL_SCRIPT, appOrigin);

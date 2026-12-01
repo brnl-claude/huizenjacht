@@ -26,6 +26,18 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.31.0',
+    date: '2026-12-01',
+    title: 'Ondersteboven',
+    changes: [
+      'In de Android-app staat naast de zoekknop een knop die de app 180 graden draait, voor telefoons die zelf niet ondersteboven draaien. Nog eens tikken zet hem weer rechtop.',
+      'De app onthoudt dit per telefoon, ook na opnieuw opstarten.',
+    ],
+    android: [
+      'De app kan ondersteboven staan. In Chrome opent hij daarvoor even opnieuw, op dezelfde pagina; in de eigen WebView draait hij meteen.',
+    ],
+  },
+  {
     version: '0.30.0',
     date: '2026-12-01',
     title: 'Documenten als vaste notitie',
