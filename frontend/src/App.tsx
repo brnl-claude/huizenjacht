@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Columns3, Home, Search, Settings } from 'lucide-react'
+import { Columns3, Home, RotateCwSquare, Search, Settings } from 'lucide-react'
 import { api, type Health } from './api'
 import { useUpdateReady, applyUpdate } from './appUpdate'
 import { ReceivePage } from './Bookmarklet'
@@ -13,6 +13,7 @@ import { PairPage } from './Pairing'
 import { SharePage } from './SharePage'
 import { useStore } from './store'
 import { WhatsNew } from './WhatsNew'
+import { setUpsideDown, upsideDownState } from './upsideDown'
 
 export type Route =
   | { page: 'houses' }
@@ -65,6 +66,13 @@ export function App() {
   const updateReady = useUpdateReady()
   const [health, setHealth] = useState<Health | null>(null)
   const [finding, setFinding] = useState(false)
+  // Only in the Android app, which can turn the screen (upsideDown.ts).
+  const [upsideDown, setUpsideDownState] = useState(upsideDownState)
+  const toggleUpsideDown = () => {
+    const on = !upsideDown?.on
+    setUpsideDownState({ on })
+    setUpsideDown(on)
+  }
   // In the installed app there is no browser to catch Ctrl+F, so it opens our own search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -115,6 +123,17 @@ export function App() {
               </a>
             ))}
           </nav>
+          {upsideDown && (
+            <button
+              className={`icon-btn flip-toggle${upsideDown.on ? ' on' : ''}`}
+              aria-label="Ondersteboven"
+              aria-pressed={upsideDown.on}
+              data-tip={upsideDown.on ? 'Weer rechtop' : 'Ondersteboven draaien'}
+              onClick={toggleUpsideDown}
+            >
+              <RotateCwSquare size={20} aria-hidden="true" />
+            </button>
+          )}
           <button
             className={`icon-btn find-toggle${finding ? ' on' : ''}`}
             aria-label="Zoeken op deze pagina"

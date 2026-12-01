@@ -6,12 +6,15 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.browser.customtabs.CustomTabsCallback;
 import androidx.browser.trusted.TrustedWebActivityIntentBuilder;
 import androidx.browser.trusted.sharing.ShareData;
 import androidx.browser.trusted.sharing.ShareTarget;
 
 import com.google.androidbrowserhelper.trusted.TwaLauncher;
+import com.google.androidbrowserhelper.trusted.splashscreens.SplashScreenStrategy;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -54,7 +57,9 @@ public class LauncherActivity extends com.google.androidbrowserhelper.trusted.La
         mBrowser = trustedBrowser();
         Shared shared = Shared.from(getIntent());
         if (mBrowser == null) {
-            Intent page = new Intent(this, WebViewActivity.class);
+            Intent page = new Intent(this, WebViewActivity.class)
+                    .putExtra(UpsideDownActivity.EXTRA_PAGE,
+                            getIntent().getStringExtra(UpsideDownActivity.EXTRA_PAGE));
             if (shared != null) {
                 // The WebView sends it to the server itself; it may read the shared files.
                 page = new Intent(getIntent()).setClass(this, WebViewActivity.class)
@@ -98,15 +103,32 @@ public class LauncherActivity extends com.google.androidbrowserhelper.trusted.La
         super.onDestroy();
     }
 
+    /** Chrome opens Huizenjacht upside down when that is on (UpsideDown). */
     @Override
     protected TwaLauncher createTwaLauncher() {
-        return new TwaLauncher(this, mBrowser, getTaskId());
+        return new TwaLauncher(this, mBrowser, getTaskId()) {
+            @Override
+            public void launch(@NonNull TrustedWebActivityIntentBuilder builder,
+                    @Nullable CustomTabsCallback callback,
+                    @Nullable SplashScreenStrategy splashScreenStrategy,
+                    @Nullable Runnable completionCallback,
+                    @NonNull FallbackStrategy fallbackStrategy) {
+                builder.setScreenOrientation(
+                        UpsideDown.browserOrientation(LauncherActivity.this));
+                super.launch(builder, callback, splashScreenStrategy, completionCallback,
+                        fallbackStrategy);
+            }
+        };
     }
 
-    /** The saved server, instead of an address built into the app. */
+    /**
+     * The saved server, instead of an address built into the app, telling the page whether
+     * it is upside down; on the page it was on when it was turned (UpsideDownActivity).
+     */
     @Override
     protected Uri getLaunchingUrl() {
-        return Uri.parse(Server.url(this) + "/");
+        return Uri.parse(UpsideDown.startUrl(Server.url(this), this,
+                getIntent().getStringExtra(UpsideDownActivity.EXTRA_PAGE)));
     }
 
     /** The default browser if it is a trusted one, else the first trusted one installed. */

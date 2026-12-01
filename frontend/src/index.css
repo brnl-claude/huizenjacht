@@ -249,9 +249,17 @@ pre {
   flex: none;
   margin-left: -12px;
 }
-.find-toggle.on {
+.find-toggle.on,
+.flip-toggle.on {
   background: var(--brand-soft);
   color: var(--brand-strong);
+}
+.flip-toggle {
+  flex: none;
+  margin-left: -12px;
+}
+.flip-toggle + .find-toggle {
+  margin-left: 0;
 }
 .findbar {
   border-top: 1px solid var(--border);
@@ -1852,6 +1860,12 @@ pre {
   .find-toggle {
     margin-left: auto;
     margin-right: -8px;
+  }
+  .flip-toggle {
+    margin-left: auto;
+  }
+  .flip-toggle + .find-toggle {
+    margin-left: 0;
   }
   .topbar-inner {
     padding: 8px 16px;

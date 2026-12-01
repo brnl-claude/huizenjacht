@@ -100,6 +100,23 @@
             android:theme="@style/WebViewTheme"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- huizenjacht://draai?aan=1: the button next to search turns the app upside down
+             in Chrome (UpsideDown). -->
+        <activity
+            android:name=".UpsideDownActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="draai"
+                    android:scheme="huizenjacht" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".WebViewActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
