@@ -17,7 +17,7 @@ import { setUpsideDown, upsideDownState } from './upsideDown'
 
 export type Route =
   | { page: 'houses' }
-  | { page: 'house'; id: string; tab: string | null }
+  | { page: 'house'; id: string; tab: string | null; query: string | null }
   | { page: 'compare' }
   | { page: 'settings'; section: string | null }
   | { page: 'receive' }
@@ -25,8 +25,10 @@ export type Route =
   | { page: 'pair'; id: string }
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
-  if (parts[0] === 'huis' && parts[1]) return { page: 'house', id: parts[1], tab: parts[2] ?? null }
+  // A query after the page, such as the text to mark in a report (textLink.ts).
+  const [path, query] = hash.split(/\?(.*)/s)
+  const parts = path.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
+  if (parts[0] === 'huis' && parts[1]) return { page: 'house', id: parts[1], tab: parts[2] ?? null, query: query || null }
   if (parts[0] === 'vergelijk') return { page: 'compare' }
   if (parts[0] === 'ontvang') return { page: 'receive' }
   if (parts[0] === 'delen' && parts[1]) return { page: 'share', id: parts[1] }
@@ -38,9 +40,14 @@ export function parseRoute(hash: string): Route {
 function useRoute(): Route {
   const [route, setRoute] = useState(() => parseRoute(location.hash))
   useEffect(() => {
+    let shown = parseRoute(location.hash)
     const onHash = () => {
-      setRoute(parseRoute(location.hash))
-      window.scrollTo(0, 0)
+      const next = parseRoute(location.hash)
+      // Between the tabs of one house, HousePage keeps the place on each tab itself.
+      const sameHouse = shown.page === 'house' && next.page === 'house' && shown.id === next.id
+      shown = next
+      setRoute(next)
+      if (!sameHouse) window.scrollTo(0, 0)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -156,7 +163,7 @@ export function App() {
       )}
       <main className="main">
         {route.page === 'houses' && <HousesPage />}
-        {route.page === 'house' && <HousePage key={route.id} id={route.id} tab={route.tab} />}
+        {route.page === 'house' && <HousePage key={route.id} id={route.id} tab={route.tab} query={route.query} />}
         {route.page === 'compare' && <ComparePage />}
         {route.page === 'settings' && <SettingsPage section={route.section} health={health} />}
         {route.page === 'receive' && <ReceivePage />}
