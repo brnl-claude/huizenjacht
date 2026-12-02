@@ -62,6 +62,10 @@ export function placeTip(target: Rect, tip: Size, viewport: Size): Placement {
 // an icon.
 export const TIP_SELECTOR = '[data-tip], button[aria-label], a[aria-label], [role="radio"][aria-label]'
 
+// Elements whose tip also shows on a tap or click, not only on a long press: abbreviations in a
+// report (abbreviations.ts), which do nothing else when tapped.
+export const TAP_SELECTOR = 'abbr[data-tip]'
+
 /** The text of an element's tip, if it has one. */
 export function tipText(element: HTMLElement): string {
   return element.dataset.tip ?? element.getAttribute('aria-label') ?? ''
@@ -209,8 +213,17 @@ export function installTooltips(): () => void {
   }
 
   const onPointerUp = (event: PointerEvent) => {
+    // An abbreviation has no action of its own, so a tap or click shows its meaning.
+    if (event.pointerType === 'mouse') {
+      const target = tipTarget(event.target)
+      if (target?.matches(TAP_SELECTOR) && !textSelected()) show(target, 'hover')
+      return
+    }
     if (!press || event.pointerId !== press.pointerId) return
-    if (press.fired) {
+    if (!press.fired && press.target.matches(TAP_SELECTOR) && !textSelected()) {
+      show(press.target, 'touch')
+      hideTimer = window.setTimeout(hide, TOUCH_SHOWS_MS)
+    } else if (press.fired) {
       swallow = { target: press.target, until: Date.now() + SWALLOW_CLICK_MS }
       if (shown?.by === 'touch') hideTimer = window.setTimeout(hide, TOUCH_SHOWS_MS)
     }
@@ -306,6 +319,11 @@ export function installTooltips(): () => void {
 // The events whose default the tips may need to prevent.
 function cancels(type: string): boolean {
   return type === 'contextmenu' || type === 'click' || type === 'dragstart'
+}
+
+function textSelected(): boolean {
+  const selection = window.getSelection()
+  return !!selection && !selection.isCollapsed
 }
 
 function focusVisible(element: Element): boolean {

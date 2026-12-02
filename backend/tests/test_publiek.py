@@ -108,3 +108,23 @@ def test_public_report_contents_and_marked_text(tmp_path):
         assert "<b>" not in long.split("<main>")[1]
         gone = client.get(path, params={"tekst": "staat er niet"}).text
         assert "staat niet (meer) in dit rapport" in gone and "<mark" not in gone
+
+
+def test_abbreviations_get_a_tip_and_a_list(tmp_path):
+    from app import publiek
+
+    body, found = publiek.split_abbreviations(
+        "Het OV, de VvE's en `OV`. [OV](https://x.nl) en OVERAL.\n"
+        '[WOZ](# "Waardering <onroerende> zaken")\n\n'
+        "```\n*[CODE]: blijft staan\n```\n*[OV]: Openbaar vervoer\n"
+        "*[VvE]: Vereniging \"'van'\" Eigenaars\n"
+    )
+    assert set(found) == {"OV", "VvE"} and "*[OV]" not in body and "*[CODE]" in body
+    report = publiek.abbreviate(publiek._markdown(body), found)
+    assert "Het <abbr tabindex='0' data-tip='Openbaar vervoer'>OV</abbr>," in report
+    assert "data-tip='Vereniging &quot;&#x27;van&#x27;&quot; Eigenaars'>VvE</abbr>'s" in report
+    assert "<code>OV</code>" in report and '<a href="https://x.nl">OV</a>' in report
+    assert "OVERAL" in report and report.count("<abbr") == 3
+    assert "data-tip='Waardering &lt;onroerende&gt; zaken'>WOZ</abbr>" in report
+    assert "<dt>OV</dt><dd>Openbaar vervoer</dd>" in publiek.glossary(found)
+    assert publiek.glossary({}) == ""

@@ -1495,6 +1495,48 @@ pre {
   max-width: 100%;
   border-radius: var(--radius-small);
 }
+/* An abbreviation with its meaning as a tip (abbreviations.ts). */
+.markdown abbr[data-tip] {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
+  cursor: help;
+  border-radius: 2px;
+  -webkit-tap-highlight-color: transparent;
+}
+.markdown abbr[data-tip]:hover {
+  text-decoration-color: var(--link);
+}
+.markdown abbr[data-tip]:focus {
+  outline: none;
+}
+.markdown abbr[data-tip]:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+.report-abbreviations {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+}
+.report-abbreviations h2 {
+  font-size: 1.05rem;
+}
+.report-abbreviations dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0 0 8px;
+}
+.report-abbreviations dl > div {
+  display: contents;
+}
+.report-abbreviations dt {
+  font-weight: 650;
+}
+.report-abbreviations dd {
+  margin: 0;
+  color: var(--muted);
+}
 
 /* Compare */
 .compare-scroll {

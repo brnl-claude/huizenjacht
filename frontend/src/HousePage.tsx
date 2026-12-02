@@ -2,6 +2,7 @@ import { navigate } from './nav'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { rehypeAbbreviations, splitAbbreviations } from './abbreviations'
 import {
   ArrowLeft,
   Bookmark,
@@ -1221,12 +1222,17 @@ function headingElement(root: HTMLElement | null, headings: Heading[], i: number
 }
 
 function Report({ house, quote }: { house: House; quote: Quote | null }) {
-  const body = house.record.reportBody
+  // Without the lines that define abbreviations; those become tips (see abbreviations.ts).
+  const { body, abbreviations } = useMemo(
+    () => splitAbbreviations(house.record.reportBody ?? ''),
+    [house.record.reportBody],
+  )
+  const rehypePlugins = useMemo(() => [rehypeAbbreviations(abbreviations)], [abbreviations])
   const article = useRef<HTMLElement>(null)
   const tocRef = useRef<HTMLElement>(null)
   // From the text, so the table of contents is there in the first render: added later it would
   // push the report down after the tab restored its place.
-  const headings = useMemo(() => reportHeadings(body ?? ''), [body])
+  const headings = useMemo(() => reportHeadings(body), [body])
   const [tocGone, setTocGone] = useState(false)
   const [missing, setMissing] = useState(false)
 
@@ -1296,10 +1302,36 @@ function Report({ house, quote }: { house: House; quote: Quote | null }) {
         </p>
         <Markdown
           remarkPlugins={[remarkGfm]}
-          components={{ a: (props) => <a {...props} target="_blank" rel="noreferrer" /> }}
+          rehypePlugins={rehypePlugins}
+          components={{
+            a: ({ node: _node, ...props }) =>
+              // [OV](# "Openbaar vervoer"): a link to nowhere with a title is an abbreviation.
+              props.href === '#' && props.title ? (
+                <abbr data-tip={props.title} tabIndex={0}>
+                  {props.children}
+                </abbr>
+              ) : (
+                <a {...props} target="_blank" rel="noreferrer" />
+              ),
+          }}
         >
           {body}
         </Markdown>
+        {abbreviations.size > 0 && (
+          <section className="report-abbreviations">
+            <h2>Afkortingen</h2>
+            <dl>
+              {[...abbreviations]
+                .sort(([a], [b]) => a.localeCompare(b, 'nl'))
+                .map(([abbr, meaning]) => (
+                  <div key={abbr}>
+                    <dt>{abbr}</dt>
+                    <dd>{meaning}</dd>
+                  </div>
+                ))}
+            </dl>
+          </section>
+        )}
       </article>
       <QuoteBar house={house} article={article} tocShortcut={toc && tocGone} onToc={() => tocRef.current && scrollUnderBars(tocRef.current.getBoundingClientRect().top)} />
     </>

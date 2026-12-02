@@ -113,6 +113,74 @@ def _markdown(text: str) -> str:
     return md.render(text)
 
 
+# Abbreviations, like frontend/src/abbreviations.ts: a line "*[OV]: Openbaar vervoer" defines
+# one; every whole-word OV outside code and links then gets its meaning as a tip.
+_DEFINITION = re.compile(r"^ {0,3}\*\[([^\]\n]+)\]:[ \t]*(.*?)\s*$")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_NO_TIPS = {"code", "pre", "a", "abbr"}
+_LINK_TITLE = re.compile(r'<a href="#" title="([^"]*)">(.*?)</a>', re.S)
+
+
+def split_abbreviations(body: str) -> tuple[str, dict[str, str]]:
+    """The report without its definition lines, and the abbreviations they define."""
+    found: dict[str, str] = {}
+    kept: list[str] = []
+    fence = False
+    for line in body.split("\n"):
+        if _FENCE.match(line):
+            fence = not fence
+        m = None if fence else _DEFINITION.match(line)
+        if m and m.group(1).strip() and m.group(2):
+            found[m.group(1).strip()] = m.group(2)
+            continue
+        kept.append(line)
+    return ("\n".join(kept) if found else body), found
+
+
+def _abbr(text: str, meaning: str) -> str:
+    # The tip shows on hover and on focus (a tap on a phone), with CSS only: the page has no
+    # scripts. tabindex makes it focusable.
+    return f"<abbr tabindex='0' data-tip='{html.escape(meaning, quote=True)}'>{text}</abbr>"
+
+
+def abbreviate(report: str, found: dict[str, str]) -> str:
+    """The report (HTML) with each abbreviation in an <abbr> with its meaning, and each link to
+    nowhere with a title ([OV](# "Openbaar vervoer")) as one too."""
+    report = _LINK_TITLE.sub(lambda m: _abbr(m.group(2), html.unescape(m.group(1))), report)
+    if not found:
+        return report
+    # As the HTML has them: markdown-it escapes &, <, > and ".
+    escaped = {html.escape(k): v for k, v in found.items()}
+    keys = sorted(escaped, key=len, reverse=True)
+    pattern = re.compile(r"(?<![\w])(?:" + "|".join(map(re.escape, keys)) + r")(?![\w])")
+    parts = _TAG.split(report)
+    inside: list[str] = []
+    for i, part in enumerate(parts):
+        if i % 2:
+            tag = re.match(r"<(/?)([a-zA-Z0-9]+)", part)
+            if tag and tag.group(2).lower() in _NO_TIPS:
+                if tag.group(1):
+                    if inside:
+                        inside.pop()
+                elif not part.endswith("/>"):
+                    inside.append(tag.group(2).lower())
+        elif part and not inside:
+            parts[i] = pattern.sub(lambda m: _abbr(m.group(0), escaped[m.group(0)]), part)
+    return "".join(parts)
+
+
+def glossary(found: dict[str, str]) -> str:
+    """The list of abbreviations at the end of the report."""
+    if not found:
+        return ""
+    e = html.escape
+    rows = "".join(
+        f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>"
+        for k, v in sorted(found.items(), key=lambda kv: kv[0].lower())
+    )
+    return f"<div class='abbrs'><h2>Afkortingen</h2><dl>{rows}</dl></div>"
+
+
 _HEADING = re.compile(r"<(h[23])>(.*?)</\1>", re.S)
 _TAG = re.compile(r"(<[^>]*>)")
 
@@ -256,7 +324,8 @@ def page(
         )
         parts.append(f"<div class='photos'>{imgs}</div>")
     body = str(house.get("reportBody") or "").strip()
-    report = _markdown(body) if body else ""
+    body, found = split_abbreviations(body)
+    report = abbreviate(_markdown(body), found) if body else ""
     note = ""
     if report and tekst.strip():
         # Before the table of contents, so a heading is found in the text, not there.
@@ -265,7 +334,7 @@ def page(
             note = "<p class='muted note'>De gelinkte tekst staat niet (meer) in dit rapport.</p>"
         else:
             report = marked
-    report = with_contents(report) if report else ""
+    report = with_contents(report) + glossary(found) if report else ""
     on_report = bool(tekst.strip())
     parts.append(
         f"<input type='radio' name='tab' id='t1'{'' if on_report else ' checked'}>"
@@ -443,6 +512,16 @@ padding:8px 2px;border-radius:8px;color:var(--link);font-size:.75rem;font-weight
 text-decoration:none}.actions a:hover{background:var(--link-soft)}
 @media (min-width:700px){header{display:flex;align-items:center;justify-content:space-between;
 gap:16px}.actions{margin:0;padding:0;border:0;gap:4px}.actions a{flex:0 0 auto;padding:8px 14px}}
+abbr[data-tip]{text-decoration:underline dotted;text-decoration-color:var(--muted);
+text-underline-offset:3px;cursor:help;outline:none;-webkit-tap-highlight-color:transparent}
+abbr[data-tip]:is(:hover,:focus)::after{content:attr(data-tip);position:fixed;left:16px;
+right:16px;bottom:16px;margin:0 auto;max-width:480px;width:max-content;background:#2b2b2b;
+color:#fff;padding:8px 12px;border-radius:8px;font-size:.9rem;line-height:1.4;box-shadow:0 4px 16px
+rgb(0 0 0/25%);z-index:10;pointer-events:none}abbr[data-tip]:focus-visible{outline:2px solid
+var(--link)}.abbrs{border-top:1px solid var(--line);margin-top:20px;padding:4px 0 8px}
+.abbrs h2{font-size:1.05rem}.abbrs dl{grid-template-columns:max-content 1fr;gap:4px 16px}
+.abbrs div{display:contents}.abbrs dt{color:var(--text);font-size:1rem;font-weight:650}
+.abbrs dd{font-weight:400;color:var(--muted)}
 .btn{display:inline-block;background:var(--accent);color:#fff;padding:10px 18px;border-radius:8px;
 text-decoration:none;font-weight:650}footer{text-align:center;font-size:.85rem;margin:24px 0}
 """

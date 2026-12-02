@@ -26,6 +26,16 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.33.0',
+    date: '2026-12-02',
+    title: 'Afkortingen uitgelegd in het rapport',
+    changes: [
+      'Afkortingen in een rapport, zoals WOZ of VvE, hebben een stippellijn eronder. Tik erop of wijs ze aan en je ziet wat ze betekenen.',
+      'Onderaan het rapport staat een lijst met alle afkortingen die het gebruikt.',
+      'Ook op de gedeelde pagina zonder inloggen: tik op een afkorting en de betekenis verschijnt onderin.',
+    ],
+  },
+  {
     version: '0.32.0',
     date: '2026-12-02',
     title: 'Inhoudsopgave en links naar tekst in het rapport',
