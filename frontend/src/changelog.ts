@@ -27,7 +27,7 @@ export type Release = {
 export const CHANGELOG: Release[] = [
   {
     version: '0.32.0',
-    date: '2026-12-01',
+    date: '2026-12-02',
     title: 'Inhoudsopgave en links naar tekst in het rapport',
     changes: [
       'Vegen tussen de tabs van een huis is weg: dat ging te vaak per ongeluk. Tik op de tabs om te wisselen. Vegen door de foto\'s werkt nog wel.',
