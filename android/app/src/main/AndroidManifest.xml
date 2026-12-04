@@ -123,6 +123,7 @@
         <activity
             android:name=".FundaActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:label="@string/funda"
             android:launchMode="singleTask"

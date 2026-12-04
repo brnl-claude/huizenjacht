@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -20,6 +21,8 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import org.json.JSONObject;
 
@@ -56,6 +59,7 @@ public class FundaActivity extends Activity {
     private TextView mStatus;
     private String mNonce;
     private String mSavedHouse;
+    private Object mBackCallback;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -121,6 +125,7 @@ public class FundaActivity extends Activity {
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 if (!isReload) mSavedHouse = null;
                 update(url);
+                updateBack();
             }
 
             @Override
@@ -140,8 +145,26 @@ public class FundaActivity extends Activity {
         if (url != null) mWeb.loadUrl(url);
     }
 
+    // Back goes back on Funda, then closes it. Android 13 and later use this callback.
+    private void updateBack() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        boolean canGoBack = mWeb.canGoBack();
+        OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+        if (canGoBack && mBackCallback == null) {
+            OnBackInvokedCallback callback = () -> mWeb.goBack();
+            dispatcher.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            mBackCallback = callback;
+        } else if (!canGoBack && mBackCallback != null) {
+            dispatcher.unregisterOnBackInvokedCallback((OnBackInvokedCallback) mBackCallback);
+            mBackCallback = null;
+        }
+    }
+
+    // For Android 12 and older.
     @Override
     @SuppressWarnings("deprecation")
+    @SuppressLint("GestureBackNavigation")
     public void onBackPressed() {
         if (mWeb.canGoBack()) {
             mWeb.goBack();
