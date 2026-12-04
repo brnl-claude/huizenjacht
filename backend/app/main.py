@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import secrets
+import shutil
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta, timezone
@@ -43,14 +44,19 @@ from .db import EARLIER, LOCAL, PEOPLE, PERSONAL, Database, first_name, now, per
 from .funda import (
     Blocked,
     NotAListing,
+    brochure_url,
+    fetch_brochure,
     fetch_listing,
     photo_files,
     remote_photos,
     save_page,
 )
+from .funda import listing_address as funda_address
 from .funda import (
     listing_page as listing_address,
 )
+from .inbox import PROTOCOL as INBOX_PROTOCOL
+from .inbox import GitHub, InboxError, Skipped, item_yaml, pr_body, stamp, unpack
 from .kaart import MapService
 from .reports import (
     REPORT_SUFFIXES,
@@ -63,6 +69,8 @@ from .reports import (
 )
 
 MAX_UPLOAD = 5 * 1024 * 1024
+# One file sent to the inbox (a zip of documents can be large); see inbox.py for the rest.
+MAX_INBOX_UPLOAD = 300 * 1024 * 1024
 # A nightly backup the server missed is made this long after it starts.
 BACKUP_CATCH_UP_SECONDS = 600
 MAX_LISTING_PAGE = 8 * 1024 * 1024
@@ -225,9 +233,16 @@ def create_app(
     oidc_transport: Any = None,
     listing_transport: Any = None,
     map_transport: Any = None,
+    github_transport: Any = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     setup_logging()
+    github = (
+        GitHub(settings.inbox_repo, settings.inbox_token, github_transport)
+        if settings.inbox_repo and settings.inbox_token
+        else None
+    )
+    inbox_state: dict[str, Any] = {"wake": None, "error": None, "checked": 0.0}
     state = ImportState()
     listing_lock = asyncio.Lock()
 
@@ -386,6 +401,9 @@ def create_app(
             tasks.append(asyncio.create_task(fetch_listings_forever()))
         if nightly_on():
             tasks.append(asyncio.create_task(backup_forever()))
+        if github:
+            inbox_state["wake"] = asyncio.Event()
+            tasks.append(asyncio.create_task(inbox_forever()))
         yield
         for task in tasks:
             task.cancel()
@@ -797,8 +815,16 @@ def create_app(
             ),
             None,
         )
+        if house is None and github:
+            async with listing_lock:
+                return await asyncio.to_thread(
+                    new_house_from_listing,
+                    url,
+                    html,
+                    photos_html if isinstance(photos_html, str) else None,
+                )
         if house is None:
-            # Houses come in through the reports; the bookmarklet only adds the listing to one.
+            # Without the inbox, houses only come in through the reports.
             return answer(
                 404,
                 "Dit huis staat nog niet in Huizenjacht. Huizen komen erin via de rapporten; "
@@ -824,6 +850,294 @@ def create_app(
             house=saved["id"],
             link=f"{settings.public_url or ''}/#/huis/{saved['id']}",
         )
+
+    # Inbox: new houses and documents for the research project (see inbox.py)
+
+    INBOX_OPEN = ("ingediend", "in_behandeling")
+    INBOX_CHECK_SECONDS = 300
+
+    def inbox_folder(item_id: str) -> Path:
+        return settings.data_dir / "inbox" / item_id
+
+    def new_item_id(kind: str) -> str:
+        base = f"{stamp()}-{kind}"
+        item_id, n = base, 2
+        while db().get_inbox(item_id) or inbox_folder(item_id).exists():
+            item_id, n = f"{base}-{n}", n + 1
+        return item_id
+
+    def person_name(key: str | None) -> str | None:
+        return (db().people().get(key or "") or {}).get("naam") if key else None
+
+    def wake_inbox() -> None:
+        wake = inbox_state.get("wake")
+        if wake is not None and events.loop:
+            events.loop.call_soon_threadsafe(wake.set)
+
+    def send_item(item: dict[str, Any]) -> None:
+        assert github
+        manifest = {
+            "protocol": INBOX_PROTOCOL,
+            "id": item["id"],
+            "huis": item["house"],
+            "soort": item["kind"],
+            "door": person_name(item["person"]) or "onbekend",
+            "tijd": item["createdAt"],
+            **item["extra"],
+            "opmerking": item["note"] or None,
+            "bestanden": item["files"],
+            "overgeslagen": item["skipped"] or None,
+        }
+        manifest = {k: v for k, v in manifest.items() if v is not None}
+        house = db().get_house(item["house"]) or {}
+        name = (house.get("mine") or {}).get("adres") or (house.get("report") or {}).get("adres")
+        title = f"[inbox] {item['kind']}: {name or item['house']}"
+        try:
+            pr = github.submit(
+                item["house"],
+                item["id"],
+                inbox_folder(item["id"]),
+                item["files"],
+                item_yaml(manifest),
+                title,
+                pr_body(item["kind"], item["house"]),
+            )
+        except (InboxError, httpx2.HTTPError, OSError) as exc:
+            log.warning("Inbox item %s not sent: %s", item["id"], exc)
+            db().update_inbox(item["id"], message=f"Nog niet verstuurd: {exc}")
+            inbox_state["error"] = str(exc)
+            return
+        inbox_state["error"] = None
+        db().update_inbox(
+            item["id"],
+            status="ingediend",
+            branch=pr["branch"],
+            pr_number=pr["number"],
+            pr_url=pr["url"],
+            message=None,
+        )
+
+    def check_item(item: dict[str, Any]) -> None:
+        assert github
+        try:
+            status, reason = github.state(int(item["prNumber"]))
+        except (InboxError, httpx2.HTTPError) as exc:
+            log.warning("Inbox item %s not checked: %s", item["id"], exc)
+            return
+        if status != item["status"] or (reason and reason != item["message"]):
+            db().update_inbox(item["id"], status=status, message=reason)
+        if status in ("verwerkt", "afgewezen"):
+            shutil.rmtree(inbox_folder(item["id"]), ignore_errors=True)
+
+    def sync_inbox(check: bool) -> dict[str, int]:
+        sent = 0
+        for item in db().inbox_items("wachtrij"):
+            send_item(item)
+            sent += 1
+        checked = 0
+        if check:
+            for item in db().inbox_items(*INBOX_OPEN):
+                if item.get("prNumber"):
+                    check_item(item)
+                    checked += 1
+            inbox_state["checked"] = time.monotonic()
+        return {"sent": sent, "checked": checked}
+
+    async def inbox_forever() -> None:
+        wake = inbox_state["wake"]
+        while True:
+            due = time.monotonic() - inbox_state["checked"] >= INBOX_CHECK_SECONDS
+            try:
+                await asyncio.to_thread(sync_inbox, due)
+            except Exception:
+                log.exception("Inbox sync failed")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(wake.wait(), timeout=60)
+            wake.clear()
+
+    def inbox_or_503() -> GitHub:
+        if not github:
+            raise HTTPException(
+                503,
+                "Toevoegen via de rapporten-repo staat uit: "
+                "stel reports.inbox in de Helm chart in.",
+            )
+        return github
+
+    def add_item(
+        house_id: str,
+        kind: str,
+        person_key_: str | None,
+        uploads: list[tuple[str, Path]],
+        note: str = "",
+        extra: dict[str, Any] | None = None,
+        skipped: list[Skipped] | None = None,
+        item_id: str | None = None,
+    ) -> dict[str, Any]:
+        item_id = item_id or new_item_id(kind)
+        folder = inbox_folder(item_id)
+        files, left_out = unpack(folder / "bestanden-tmp", uploads)
+        # The files sit directly in the item folder, as they will in bestanden/ on the branch.
+        tmp = folder / "bestanden-tmp"
+        for f in files:
+            target = folder / f["naam"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            (tmp / f["naam"]).rename(target)
+        shutil.rmtree(tmp, ignore_errors=True)
+        left_out = [*(skipped or []), *left_out]
+        if not files and kind != "nieuw":
+            shutil.rmtree(folder, ignore_errors=True)
+            reasons = "; ".join(f"{s.name}: {s.reason}" for s in left_out) or "geen bestanden"
+            raise HTTPException(400, f"Niets om te versturen ({reasons}).")
+        item = db().add_inbox(
+            item_id,
+            house_id,
+            kind,
+            person=person_key_,
+            note=note.strip()[:4000],
+            files=files,
+            skipped=[{"naam": s.name, "reden": s.reason} for s in left_out],
+            extra=extra,
+        )
+        wake_inbox()
+        return item
+
+    @app.get("/api/inbox")
+    def inbox_status() -> dict[str, Any]:
+        """Whether sending to the reports repository is set up, and when its token expires."""
+        if not github:
+            return {"enabled": False}
+        if github.token_expires is None and not inbox_state.get("probed"):
+            inbox_state["probed"] = True
+            try:
+                github.check()
+            except (InboxError, httpx2.HTTPError) as exc:
+                inbox_state["error"] = str(exc)
+        return {
+            "enabled": True,
+            "repo": github.repo,
+            "tokenExpires": github.token_expires,
+            "error": inbox_state.get("error"),
+            "waiting": len(db().inbox_items("wachtrij")),
+        }
+
+    @app.post("/api/inbox/sync")
+    async def inbox_sync() -> dict[str, int]:
+        inbox_or_503()
+        return await asyncio.to_thread(sync_inbox, True)
+
+    @app.post("/api/houses/{house_id}/inbox", status_code=201)
+    def add_documents(
+        request: Request,
+        house_id: str,
+        files: list[UploadFile],
+        note: str = Form(""),
+    ) -> dict[str, Any]:
+        """Documents for a house, loose or as a zip, for the research project."""
+        inbox_or_503()
+        house_or_404(house_id)
+        upload_dir = settings.data_dir / "inbox" / ".uploads" / secrets.token_hex(8)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            uploads = []
+            for i, upload in enumerate(files):
+                path = upload_dir / str(i)
+                save_upload(upload, path, MAX_INBOX_UPLOAD)
+                uploads.append((Path(upload.filename or f"bestand-{i}").name, path))
+            return add_item(house_id, "documenten", person(request), uploads, note)
+        finally:
+            shutil.rmtree(upload_dir, ignore_errors=True)
+
+    @app.delete("/api/inbox/{item_id}", status_code=204)
+    def cancel_item(item_id: str) -> Response:
+        item = db().get_inbox(item_id)
+        if not item:
+            raise HTTPException(404, "Dit item is er niet (meer).")
+        if item["status"] not in ("wachtrij", "verwerkt", "afgewezen"):
+            raise HTTPException(409, "Dit is al verstuurd; Huizen beoordelen handelt het af.")
+        db().delete_inbox(item_id)
+        shutil.rmtree(inbox_folder(item_id), ignore_errors=True)
+        return Response(status_code=204)
+
+    def new_house_from_listing(url: str, html: str, photos_html: str | None) -> JSONResponse:
+        """The bookmarklet on a listing that is not in the app yet: add the house as "in
+        onderzoek" and send the page and brochure to the research project."""
+        address = funda_address(html, url)
+        if not address["adres"]:
+            return JSONResponse(
+                {"message": "Kon het adres niet van de pagina lezen."},
+                status_code=422,
+                headers=CORS,
+            )
+        base = slugify(" ".join(filter(None, [address["adres"], address["plaats"]])))
+        house_id, taken = base, db().ids()
+        while house_id in taken:
+            house_id = f"{base}-{secrets.token_hex(2)}"
+        today = datetime.now(UTC).date().isoformat()
+        db().create_manual(house_id, {**address, "url": url, "onderzoek": today})
+        failed = fetch_one(house_id, url, html, photos_html)
+        upload_dir = settings.data_dir / "inbox" / ".uploads" / secrets.token_hex(8)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            page = upload_dir / "page"
+            page.write_text(html, encoding="utf-8")
+            uploads = [("Funda-advertentie.html", page)]
+            link = brochure_url(html, url)
+            brochure = "niet gevonden"
+            if link:
+                try:
+                    with httpx2.Client(transport=listing_transport) as client:
+                        pdf = fetch_brochure(client, link, url)
+                    (upload_dir / "brochure").write_bytes(pdf)
+                    uploads.append(("Brochure.pdf", upload_dir / "brochure"))
+                    brochure = "opgehaald"
+                except (ValueError, httpx2.HTTPError) as exc:
+                    brochure = f"niet opgehaald: {exc}"
+            extra = {"funda_url": url, **address, "brochure": brochure}
+            if link:
+                extra["brochure_url"] = link
+            add_item(house_id, "nieuw", None, uploads, extra=extra)
+        finally:
+            shutil.rmtree(upload_dir, ignore_errors=True)
+        saved = house_or_404(house_id)
+        photos = (saved.get("listing") or {}).get("photos", 0)
+        parts = [f"Toegevoegd: {address['adres']}"]
+        parts.append("advertentie niet opgeslagen" if failed else f"{photos} foto's")
+        if brochure == "opgehaald":
+            parts.append("met brochure")
+        return JSONResponse(
+            {
+                "message": ", ".join(parts) + ". Huizen beoordelen gaat het onderzoeken.",
+                "house": house_id,
+                "link": f"{settings.public_url or ''}/#/huis/{house_id}",
+            },
+            status_code=201,
+            headers=CORS,
+        )
+
+    @app.post("/api/inbox/nieuw", response_model=None)
+    async def new_house(request: Request) -> JSONResponse:
+        """A listing page the bookmarklet handed to the app (#/ontvang) for a new house."""
+        inbox_or_503()
+        try:
+            body = await read_body(request, MAX_LISTING_PAGE)
+        except TooLarge:
+            raise HTTPException(413, "Deze pagina is te groot.") from None
+        try:
+            data = json.loads(body)
+            url, html = listing_address(str(data["url"])), str(data["html"])
+            photos_html = data.get("photos")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise HTTPException(400, "Stuur url en html mee.") from exc
+        if not is_funda_listing(url):
+            raise HTTPException(400, "Alleen een huis op funda.nl kan erbij.")
+        async with listing_lock:
+            return await asyncio.to_thread(
+                new_house_from_listing,
+                url,
+                html,
+                photos_html if isinstance(photos_html, str) else None,
+            )
 
     maps = MapService(settings.data_dir, settings.version, map_transport)
 

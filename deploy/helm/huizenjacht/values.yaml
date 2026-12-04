@@ -129,6 +129,16 @@ reports:
   hook:
     existingSecret: ""
     existingSecretKey: token
+  # New houses (via the bookmarklet) and documents (upload in a house) go to the reports
+  # repository as a branch inbox/<house>/<time> with a pull request, never to main; the
+  # "Huizen beoordelen" project works them into the report. Create a fine-grained personal
+  # access token for that repository only, with Contents and Pull requests: read and write:
+  #   kubectl create secret generic huizenjacht-inbox --from-literal=token=github_pat_...
+  # Empty existingSecret: off.
+  inbox:
+    repo: ""  # owner/name, such as brnl-claude/huizenjacht_rapporten
+    existingSecret: ""
+    existingSecretKey: token
 
 service:
   type: ClusterIP

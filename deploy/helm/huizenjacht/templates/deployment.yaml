@@ -136,6 +136,15 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.reports.hook.existingSecretKey }}
             {{- end }}
+            {{- if .Values.reports.inbox.existingSecret }}
+            - name: HJ_INBOX_REPO
+              value: {{ required "reports.inbox.repo (owner/name) is required with reports.inbox.existingSecret" .Values.reports.inbox.repo | quote }}
+            - name: HJ_INBOX_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.reports.inbox.existingSecret }}
+                  key: {{ .Values.reports.inbox.existingSecretKey }}
+            {{- end }}
             {{- with .Values.environment.label }}
             - name: HJ_ENV_LABEL
               value: {{ . | quote }}

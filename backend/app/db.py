@@ -72,6 +72,26 @@ CREATE TABLE IF NOT EXISTS shares (
     url TEXT,
     created_at TEXT NOT NULL
 );
+-- New houses and documents for the research project, sent as a branch with a pull request
+-- (see inbox.py). The files wait in <data dir>/inbox/<id>/ until GitHub has them.
+CREATE TABLE IF NOT EXISTS inbox (
+    id TEXT PRIMARY KEY,             -- yyyymmdd-hhmmss-<kind>, also the folder in the branch
+    house_id TEXT NOT NULL,
+    kind TEXT NOT NULL,              -- nieuw, documenten or opmerking
+    person TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,            -- wachtrij, ingediend, in_behandeling, verwerkt, afgewezen
+    files TEXT NOT NULL DEFAULT '[]',
+    skipped TEXT NOT NULL DEFAULT '[]',
+    extra TEXT NOT NULL DEFAULT '{}',
+    branch TEXT,
+    pr_number INTEGER,
+    pr_url TEXT,
+    message TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inbox_house ON inbox (house_id);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -173,7 +193,11 @@ class Database:
     # Houses
 
     @staticmethod
-    def _house(row: sqlite3.Row, media: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def _house(
+        row: sqlite3.Row,
+        media: list[dict[str, Any]] | None = None,
+        inbox: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         return {
             "id": row["id"],
             "source": row["source"],
@@ -194,6 +218,7 @@ class Database:
                 "fetchedAt": row["l_fetched_at"],
             },
             "media": media or [],
+            "inbox": inbox or [],
         }
 
     def list_houses(self) -> list[dict[str, Any]]:
@@ -204,7 +229,10 @@ class Database:
                 "SELECT * FROM media WHERE house_id IS NOT NULL ORDER BY created_at, rowid"
             ):
                 media.setdefault(m["house_id"], []).append(self._media(m))
-        return [self._house(r, media.get(r["id"])) for r in rows]
+            inbox: dict[str, list[dict[str, Any]]] = {}
+            for i in self._conn.execute("SELECT * FROM inbox ORDER BY created_at, rowid"):
+                inbox.setdefault(i["house_id"], []).append(self._inbox(i))
+        return [self._house(r, media.get(r["id"]), inbox.get(r["id"])) for r in rows]
 
     def get_house(self, house_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -215,7 +243,13 @@ class Database:
                     "SELECT * FROM media WHERE house_id = ? ORDER BY created_at, rowid", (house_id,)
                 )
             ]
-        return self._house(row, media) if row else None
+            inbox = [
+                self._inbox(i)
+                for i in self._conn.execute(
+                    "SELECT * FROM inbox WHERE house_id = ? ORDER BY created_at, rowid", (house_id,)
+                )
+            ]
+        return self._house(row, media, inbox) if row else None
 
     def source_hash(self, house_id: str) -> str | None:
         with self._lock:
@@ -376,10 +410,112 @@ class Database:
             cur = self._conn.execute("DELETE FROM houses WHERE id = ?", (house_id,))
             self._conn.execute("DELETE FROM listings WHERE house_id = ?", (house_id,))
             self._conn.execute("DELETE FROM media WHERE house_id = ?", (house_id,))
+            self._conn.execute("DELETE FROM inbox WHERE house_id = ?", (house_id,))
             self._conn.commit()
         if cur.rowcount:
             self._changed(house_id, True)
         return cur.rowcount > 0
+
+    # Inbox
+
+    @staticmethod
+    def _inbox(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "house": row["house_id"],
+            "kind": row["kind"],
+            "person": row["person"],
+            "note": row["note"],
+            "status": row["status"],
+            "files": json.loads(row["files"]),
+            "skipped": json.loads(row["skipped"]),
+            "extra": json.loads(row["extra"]),
+            "branch": row["branch"],
+            "prNumber": row["pr_number"],
+            "prUrl": row["pr_url"],
+            "message": row["message"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def add_inbox(
+        self,
+        item_id: str,
+        house_id: str,
+        kind: str,
+        *,
+        person: str | None,
+        note: str = "",
+        files: list[dict[str, Any]],
+        skipped: list[dict[str, Any]],
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        stamp = now()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO inbox (id, house_id, kind, person, note, status, files, skipped,"
+                " extra, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'wachtrij', ?, ?, ?, ?, ?)",
+                (
+                    item_id,
+                    house_id,
+                    kind,
+                    person,
+                    note,
+                    json.dumps(files),
+                    json.dumps(skipped),
+                    json.dumps(extra or {}),
+                    stamp,
+                    stamp,
+                ),
+            )
+            self._conn.commit()
+        self._changed(house_id)
+        item = self.get_inbox(item_id)
+        assert item
+        return item
+
+    def get_inbox(self, item_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM inbox WHERE id = ?", (item_id,)).fetchone()
+        return self._inbox(row) if row else None
+
+    def inbox_items(self, *statuses: str) -> list[dict[str, Any]]:
+        marks = ",".join("?" * len(statuses))
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM inbox WHERE status IN ({marks}) ORDER BY created_at, rowid",
+                statuses,
+            ).fetchall()
+        return [self._inbox(r) for r in rows]
+
+    def update_inbox(self, item_id: str, **fields: Any) -> None:
+        columns = {"status", "branch", "pr_number", "pr_url", "message"}
+        changes = {k: v for k, v in fields.items() if k in columns}
+        if not changes:
+            return
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT house_id FROM inbox WHERE id = ?", (item_id,)
+            ).fetchone()
+            if not row:
+                return
+            sets = ", ".join(f"{k} = ?" for k in changes)
+            self._conn.execute(
+                f"UPDATE inbox SET {sets}, updated_at = ? WHERE id = ?",
+                (*changes.values(), now(), item_id),
+            )
+            self._conn.commit()
+        self._changed(row["house_id"])
+
+    def delete_inbox(self, item_id: str) -> None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT house_id FROM inbox WHERE id = ?", (item_id,)
+            ).fetchone()
+            self._conn.execute("DELETE FROM inbox WHERE id = ?", (item_id,))
+            self._conn.commit()
+        if row:
+            self._changed(row["house_id"])
 
     # Media
 

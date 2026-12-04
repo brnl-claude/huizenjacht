@@ -1,4 +1,4 @@
-import type { Document, HouseRecord, Mine, Person } from './house'
+import type { Document, HouseRecord, InboxItem, Mine, Person } from './house'
 import type { Media } from './media'
 
 export class ApiError extends Error {
@@ -62,6 +62,15 @@ export type Health = {
   version: string
   commitUrl: string
   environment: { label: string; color: string }
+}
+
+export type InboxInfo = {
+  enabled: boolean
+  repo?: string
+  /** When the GitHub token stops working, as GitHub says it ("2027-06-01 12:00:00 UTC"). */
+  tokenExpires?: string | null
+  error?: string | null
+  waiting?: number
 }
 
 export type ImportResult = {
@@ -143,6 +152,20 @@ export const api = {
   health: () => request<Health>('/api/health'),
   houses: () => request<HouseRecord[]>('/api/houses'),
   house: (id: string) => request<HouseRecord>(`/api/houses/${encodeURIComponent(id)}`),
+  inbox: () => request<InboxInfo>('/api/inbox'),
+  newHouseFromListing: (url: string, html: string, photos?: string) =>
+    request<{ message: string; house: string }>('/api/inbox/nieuw', {
+      method: 'POST',
+      body: JSON.stringify({ url, html, photos }),
+    }),
+  inboxSync: () => request<{ sent: number; checked: number }>('/api/inbox/sync', { method: 'POST' }),
+  cancelInbox: (id: string) => request<void>(`/api/inbox/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  sendDocuments: (id: string, files: File[], note: string) => {
+    const form = new FormData()
+    for (const f of files) form.append('files', f, f.name)
+    form.append('note', note)
+    return request<InboxItem>(`/api/houses/${encodeURIComponent(id)}/inbox`, { method: 'POST', body: form })
+  },
   documents: (id: string) => request<Document[]>(`/api/houses/${encodeURIComponent(id)}/documenten`),
   people: () => request<{ me: string; people: Person[] }>('/api/people'),
   claimAnswers: () => request<{ houses: number }>('/api/people/claim', { method: 'POST' }),
