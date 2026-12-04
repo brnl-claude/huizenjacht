@@ -36,8 +36,9 @@ import {
   Upload,
   Send,
   FlaskConical,
+  MessageSquarePlus,
 } from 'lucide-react'
-import { api, type InboxInfo } from './api'
+import { api, type InboxInfo, type Remark } from './api'
 import {
   checklistFor,
   pointNumbers,
@@ -1486,6 +1487,7 @@ function Report({ house, quote }: { house: House; quote: Quote | null }) {
           </ol>
         </nav>
       )}
+      <Remarks house={house} />
       <article ref={article} className="panel report markdown">
         <p className="muted small report-source">
           Bron: {house.record.source === 'upload' ? 'geüpload' : 'rapporten-repo'} ·{' '}
@@ -1543,8 +1545,11 @@ function QuoteBar({
   tocShortcut: boolean
   onToc: () => void
 }) {
-  const { notify } = useStore()
+  const { notify, replace } = useStore()
+  const inbox = useInboxInfo()
   const [picked, setPicked] = useState<Quote | null>(null)
+  const [heading, setHeading] = useState<string | undefined>(undefined)
+  const [remarking, setRemarking] = useState<(Quote & { kop?: string }) | null>(null)
   const [publicPath, setPublicPath] = useState<string | null | undefined>(undefined)
   // Tapping the bar on a phone first clears the selection; the bar must stay for that tap.
   const holding = useRef(false)
@@ -1557,7 +1562,10 @@ function QuoteBar({
       window.clearTimeout(timer)
       if (sel && !sel.isCollapsed && sel.rangeCount && root?.contains(sel.getRangeAt(0).commonAncestorContainer)) {
         const q = quoteOf(sel.toString())
-        if (q) setPicked(q)
+        if (q) {
+          setPicked(q)
+          setHeading(headingBefore(root, sel.getRangeAt(0).startContainer))
+        }
       } else {
         timer = window.setTimeout(() => {
           if (!holding.current) setPicked(null)
@@ -1580,7 +1588,20 @@ function QuoteBar({
       .catch(() => setPublicPath(null))
   }, [picked, publicPath, house.id])
 
+  const remarkDialog = remarking && (
+    <RemarkDialog
+      quote={remarking}
+      onClose={() => setRemarking(null)}
+      onSend={async (vraag) => {
+        await api.addRemark(house.id, { citaat: remarking.tekst, tot: remarking.tot, kop: remarking.kop, vraag })
+        notify('Verstuurd naar Huizen beoordelen.')
+        setRemarking(null)
+        replace(await api.house(house.id))
+      }}
+    />
+  )
   if (!picked) {
+    if (remarkDialog) return remarkDialog
     return tocShortcut ? (
       <button type="button" className="toc-shortcut" onClick={onToc}>
         <TableOfContents size={16} aria-hidden="true" /> Inhoud
@@ -1633,6 +1654,21 @@ function QuoteBar({
           Openbare link
         </button>
       )}
+      {inbox?.enabled && (
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            holding.current = false
+            setRemarking({ ...picked, kop: heading })
+            setPicked(null)
+            window.getSelection()?.removeAllRanges()
+          }}
+          data-tip="Een vraag of opmerking voor Huizen beoordelen"
+        >
+          <MessageSquarePlus size={16} aria-hidden="true" /> Opmerking
+        </button>
+      )}
       <button
         type="button"
         className="btn btn-ghost"
@@ -1645,7 +1681,135 @@ function QuoteBar({
       >
         <X size={16} />
       </button>
+      {remarkDialog}
     </div>
+  )
+}
+
+/** The text of the last h2 or h3 before a point in the report. */
+function headingBefore(root: HTMLElement, node: Node): string | undefined {
+  let found: string | undefined
+  for (const h of root.querySelectorAll('h2, h3')) {
+    if (h.contains(node) || h.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) {
+      found = h.textContent?.trim() || found
+    }
+  }
+  return found
+}
+
+function quoteText(q: { citaat?: string; tekst?: string; tot?: string | null }): string {
+  return `„${q.citaat ?? q.tekst}${q.tot ? ` … ${q.tot}` : ''}”`
+}
+
+function RemarkDialog({
+  quote,
+  onClose,
+  onSend,
+}: {
+  quote: Quote & { kop?: string }
+  onClose: () => void
+  onSend: (vraag: string) => Promise<void>
+}) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <Dialog title="Opmerking bij het rapport" onClose={onClose}>
+      {quote.kop && <p className="muted small">{quote.kop}</p>}
+      <blockquote className="remark-quote">{quoteText(quote)}</blockquote>
+      <label className="field">
+        <span>Je vraag of opmerking</span>
+        <textarea
+          rows={4}
+          value={text}
+          maxLength={4000}
+          autoFocus
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Bijvoorbeeld: klopt dit cijfer? Of: zoek uit of de gemeente hier een inrit toestaat."
+        />
+      </label>
+      <p className="muted small">Huizen beoordelen beantwoordt het en past het rapport zo nodig aan.</p>
+      {error && <div className="notice notice-error">{error}</div>}
+      <div className="row">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || !text.trim()}
+          onClick={() => {
+            setBusy(true)
+            setError(null)
+            onSend(text).catch((e) => {
+              setError(e instanceof Error ? e.message : 'Versturen mislukt.')
+              setBusy(false)
+            })
+          }}
+        >
+          <Send size={16} /> {busy ? 'Versturen…' : 'Versturen'}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          Annuleren
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+const REMARK_STATUS: Record<string, [string, string]> = {
+  wachtrij: ['Wacht op versturen', 'tone-muted'],
+  ingediend: ['Ingediend', 'tone-blue'],
+  in_behandeling: ['In behandeling', 'tone-purple'],
+  verwerkt: ['Beantwoord', 'tone-green'],
+  afgewezen: ['Afgewezen', 'tone-orange'],
+}
+
+/** The questions and remarks on this report, each with a link to its text and the answer. */
+function Remarks({ house }: { house: House }) {
+  const [remarks, setRemarks] = useState<Remark[]>([])
+  const key = `${house.id}|${house.record.updatedAt}|${(house.record.inbox ?? []).map((i) => i.status).join(',')}`
+  useEffect(() => {
+    let current = true
+    api.remarks(house.id).then(
+      (r) => current && setRemarks(r),
+      () => undefined,
+    )
+    return () => {
+      current = false
+    }
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!remarks.length) return null
+  const open = remarks.filter((r) => r.status !== 'verwerkt' && r.status !== 'afgewezen').length
+  return (
+    <details className="panel remarks" open={open > 0}>
+      <summary>
+        <MessageSquareText size={16} aria-hidden="true" /> Opmerkingen <small>{remarks.length}</small>
+        {open > 0 && <span className="muted small"> · {open} open</span>}
+      </summary>
+      <ul>
+        {[...remarks].reverse().map((r) => {
+          const [label, tone] = REMARK_STATUS[r.status] ?? [r.status, 'tone-muted']
+          const link = `#/huis/${encodeURIComponent(house.id)}/rapport?${quoteQuery({ tekst: r.citaat, tot: r.tot ?? undefined })}`
+          return (
+            <li key={r.id}>
+              <div className="inbox-item-head">
+                <span className={`badge ${tone}`}>{label}</span>
+                <span className="small muted">
+                  {[r.door, r.kop].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+              <a className="remark-quote small" href={link}>
+                {quoteText(r)}
+              </a>
+              <p>{r.vraag}</p>
+              {r.antwoord && (
+                <p className="remark-answer">
+                  <strong>{r.status === 'afgewezen' ? 'Reden' : 'Antwoord'}:</strong> {r.antwoord}
+                </p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </details>
   )
 }
 

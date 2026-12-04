@@ -26,6 +26,15 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.35.0',
+    date: '2026-12-04',
+    title: 'Opmerkingen bij het rapport',
+    changes: [
+      'Selecteer tekst in een rapport en tik op Opmerking: je vraag of opmerking gaat naar Huizen beoordelen, samen met de geselecteerde tekst.',
+      'Boven het rapport staan alle opmerkingen met hun status en het antwoord. Tik op de tekst en je springt naar die plek in het rapport.',
+    ],
+  },
+  {
     version: '0.34.0',
     date: '2026-12-04',
     title: 'Nieuwe huizen en documenten naar Huizen beoordelen',

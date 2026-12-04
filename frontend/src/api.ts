@@ -64,6 +64,20 @@ export type Health = {
   environment: { label: string; color: string }
 }
 
+/** A question or remark on a piece of the report, and the research project's answer. */
+export type Remark = {
+  id: string
+  citaat: string
+  tot?: string | null
+  kop?: string | null
+  vraag: string
+  door?: string | null
+  tijd: string
+  status: string
+  antwoord?: string | null
+  prUrl?: string | null
+}
+
 export type InboxInfo = {
   enabled: boolean
   repo?: string
@@ -153,6 +167,12 @@ export const api = {
   houses: () => request<HouseRecord[]>('/api/houses'),
   house: (id: string) => request<HouseRecord>(`/api/houses/${encodeURIComponent(id)}`),
   inbox: () => request<InboxInfo>('/api/inbox'),
+  remarks: (id: string) => request<Remark[]>(`/api/houses/${encodeURIComponent(id)}/opmerkingen`),
+  addRemark: (id: string, remark: { citaat: string; tot?: string; kop?: string; vraag: string }) =>
+    request<InboxItem>(`/api/houses/${encodeURIComponent(id)}/opmerkingen`, {
+      method: 'POST',
+      body: JSON.stringify(remark),
+    }),
   newHouseFromListing: (url: string, html: string, photos?: string) =>
     request<{ message: string; house: string }>('/api/inbox/nieuw', {
       method: 'POST',
