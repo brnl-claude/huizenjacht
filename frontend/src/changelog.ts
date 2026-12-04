@@ -26,6 +26,15 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.36.1',
+    date: '2026-12-04',
+    title: 'Geen dubbel huis meer via Funda',
+    changes: [
+      'Een huis dat al in de app staat, wordt via Funda niet nog een keer toegevoegd: de app herkent het nu ook aan het adres.',
+      'Het adres van Funda komt zonder aanhalingstekens binnen. Een ongebruikte kopie met aanhalingstekens ruimt de app vanzelf op.',
+    ],
+  },
+  {
     version: '0.36.0',
     date: '2026-12-04',
     title: 'Funda in de Android-app',

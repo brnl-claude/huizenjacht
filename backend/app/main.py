@@ -391,11 +391,47 @@ def create_app(
             database.register_person(EARLIER, "Eerder ingevuld")
             database.move_answers(EARLIER, legacy=True)
 
+    def heal_new_houses(database: Database) -> None:
+        """0.36.1: Funda's data had quotes around the address, so a house that was already in
+        the app came in a second time ("Overhagenseweg 11"). Take the quotes off, and remove
+        such a copy when nobody has used it yet: no answers and nothing sent to GitHub."""
+        houses = database.list_houses()
+        for house in houses:
+            mine = house["mine"]
+            fixed = {
+                k: str(mine[k]).strip(" \"'“”„")
+                for k in ("adres", "postcode", "plaats")
+                if isinstance(mine.get(k), str) and mine[k] != str(mine[k]).strip(" \"'“”„")
+            }
+            if fixed:
+                database.update_mine(house["id"], fixed)
+                mine.update(fixed)
+        by_address: dict[str, str] = {}
+        for house in houses:
+            if house["source"] != "manual":
+                fields = {**house["report"], **house["mine"]}
+                own = " ".join(str(fields.get(k) or "") for k in ("adres", "plaats"))
+                by_address[slugify(own)] = house["id"]
+                by_address[house["id"]] = house["id"]
+        for house in houses:
+            mine = house["mine"]
+            if house["source"] != "manual" or not mine.get("onderzoek") or mine.get("personen"):
+                continue
+            if any(i["status"] != "wachtrij" for i in house["inbox"]) or house["media"]:
+                continue
+            same = by_address.get(slugify(f"{mine.get('adres', '')} {mine.get('plaats', '')}"))
+            if same and same != house["id"]:
+                log.warning("Removing %s: a copy of %s", house["id"], same)
+                for item in house["inbox"]:
+                    shutil.rmtree(inbox_folder(item["id"]), ignore_errors=True)
+                database.delete_house(house["id"])
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.db = Database(settings.data_dir / "huizenjacht.sqlite")
         events.loop = asyncio.get_running_loop()
         claim_old_answers(app.state.db)
+        heal_new_houses(app.state.db)
         app.state.db.on_change = on_change
         tasks = [asyncio.create_task(scan_forever())]
         if settings.fetch_listings:
@@ -1062,6 +1098,17 @@ def create_app(
         shutil.rmtree(inbox_folder(item_id), ignore_errors=True)
         return Response(status_code=204)
 
+    def same_address(base: str) -> str | None:
+        """The house at this address (as an id: straat-nummer-plaats), if there is one."""
+        for house in db().list_houses():
+            fields = {**house["report"], **house["mine"]}
+            own = " ".join(
+                str(fields.get(k) or "").strip(" \"'") for k in ("adres", "plaats") if fields.get(k)
+            )
+            if house["id"] == base or (own and slugify(own) == base):
+                return house["id"]
+        return None
+
     def new_house_from_listing(url: str, html: str, photos_html: str | None) -> JSONResponse:
         """The bookmarklet on a listing that is not in the app yet: add the house as "in
         onderzoek" and send the page and brochure to the research project."""
@@ -1073,6 +1120,24 @@ def create_app(
                 headers=CORS,
             )
         base = slugify(" ".join(filter(None, [address["adres"], address["plaats"]])))
+        same = same_address(base)
+        if same:
+            # The same address under another Funda link (a relisting, or a report without
+            # the link): keep the page with that house instead of making a second one.
+            failed = fetch_one(same, url, html, photos_html)
+            if failed:
+                return JSONResponse({"message": failed}, status_code=422, headers=CORS)
+            saved = house_or_404(same)
+            photos = (saved.get("listing") or {}).get("photos", 0)
+            return JSONResponse(
+                {
+                    "message": f"Opgeslagen bij het bestaande huis {address['adres']}, "
+                    f"{photos} foto's.",
+                    "house": same,
+                    "link": f"{settings.public_url or ''}/#/huis/{same}",
+                },
+                headers=CORS,
+            )
         house_id, taken = base, db().ids()
         while house_id in taken:
             house_id = f"{base}-{secrets.token_hex(2)}"
