@@ -72,7 +72,8 @@ export function HousesPage() {
         {hasFundaBrowser() && (
           <button
             type="button"
-            className="btn"
+            className="btn btn-small funda-btn"
+            title="Zoek op Funda"
             onClick={() =>
               void api.bookmarklet().then(
                 ({ token }) => location.assign(`huizenjacht://funda?token=${encodeURIComponent(token)}`),
@@ -80,7 +81,7 @@ export function HousesPage() {
               )
             }
           >
-            <Search size={16} /> Zoek op Funda
+            <Search size={15} /> Funda
           </button>
         )}
       </div>

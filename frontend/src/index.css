@@ -2006,6 +2006,9 @@ pre {
   .page-head .btn {
     width: 100%;
   }
+  .page-head .btn.funda-btn {
+    width: auto;
+  }
   .compare {
     min-width: calc(120px + var(--cols) * 160px);
   }
