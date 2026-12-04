@@ -19,6 +19,7 @@ from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx2
+import yaml
 from fastapi import Body, Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (
     FileResponse,
@@ -985,7 +986,7 @@ def create_app(
             (tmp / f["naam"]).rename(target)
         shutil.rmtree(tmp, ignore_errors=True)
         left_out = [*(skipped or []), *left_out]
-        if not files and kind != "nieuw":
+        if not files and kind == "documenten":
             shutil.rmtree(folder, ignore_errors=True)
             reasons = "; ".join(f"{s.name}: {s.reason}" for s in left_out) or "geen bestanden"
             raise HTTPException(400, f"Niets om te versturen ({reasons}).")
@@ -1114,6 +1115,82 @@ def create_app(
             status_code=201,
             headers=CORS,
         )
+
+    REMARK_FIELDS = ("citaat", "tot", "kop", "vraag", "status", "antwoord", "datum", "door")
+
+    def answered_remarks(house_id: str) -> dict[str, dict[str, Any]]:
+        """Answers to remarks on main: huizen/<id>/opmerkingen/<item>.yaml."""
+        if not settings.reports_dir:
+            return {}
+        folder = settings.reports_dir / "huizen" / house_id / "opmerkingen"
+        found: dict[str, dict[str, Any]] = {}
+        for path in sorted(folder.glob("*.y*ml")) if folder.is_dir() else []:
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8")[:100_000])
+            except (yaml.YAMLError, OSError, UnicodeDecodeError):
+                continue
+            if isinstance(data, dict):
+                item_id = str(data.get("id") or path.stem)
+                found[item_id] = {
+                    k: str(data[k])[:4000] for k in REMARK_FIELDS if data.get(k) not in (None, "")
+                }
+        return found
+
+    @app.get("/api/houses/{house_id}/opmerkingen")
+    def remarks(house_id: str) -> list[dict[str, Any]]:
+        """Questions and remarks on the report, with the research project's answers."""
+        house = house_or_404(house_id)
+        answers = answered_remarks(house_id)
+        out = []
+        for item in house["inbox"]:
+            if item["kind"] != "opmerking":
+                continue
+            extra, answer = item["extra"], answers.pop(item["id"], {})
+            out.append(
+                {
+                    "id": item["id"],
+                    "citaat": extra.get("citaat", ""),
+                    "tot": extra.get("tot"),
+                    "kop": extra.get("kop"),
+                    "vraag": extra.get("vraag", ""),
+                    "door": person_name(item["person"]),
+                    "tijd": item["createdAt"],
+                    "status": answer.get("status") or item["status"],
+                    "antwoord": answer.get("antwoord")
+                    or (item["message"] if item["status"] == "afgewezen" else None),
+                    "prUrl": item["prUrl"],
+                }
+            )
+        for item_id, answer in answers.items():
+            out.append(
+                {
+                    "id": item_id,
+                    "citaat": answer.get("citaat", ""),
+                    "tot": answer.get("tot"),
+                    "kop": answer.get("kop"),
+                    "vraag": answer.get("vraag", ""),
+                    "door": answer.get("door"),
+                    "tijd": answer.get("datum") or item_id[:8],
+                    "status": answer.get("status", "verwerkt"),
+                    "antwoord": answer.get("antwoord"),
+                    "prUrl": None,
+                }
+            )
+        return out
+
+    @app.post("/api/houses/{house_id}/opmerkingen", status_code=201)
+    def add_remark(request: Request, house_id: str, data: dict[str, Any] = Body(...)) -> dict:
+        """A question or remark on a piece of the report, for the research project."""
+        inbox_or_503()
+        house_or_404(house_id)
+        quote, question = str(data.get("citaat") or "").strip(), str(data.get("vraag") or "")
+        if not quote or not question.strip():
+            raise HTTPException(400, "Kies tekst in het rapport en schrijf je vraag of opmerking.")
+        extra = {"citaat": quote[:400], "vraag": question.strip()[:4000]}
+        for key in ("tot", "kop"):
+            if str(data.get(key) or "").strip():
+                extra[key] = str(data[key]).strip()[:400]
+        return add_item(house_id, "opmerking", person(request), [], extra=extra)
 
     @app.post("/api/inbox/nieuw", response_model=None)
     async def new_house(request: Request) -> JSONResponse:
