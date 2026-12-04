@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { rehypeAbbreviations, splitAbbreviations } from './abbreviations'
+import { rehypeReportStyle } from './reportStyle'
 import {
   ArrowLeft,
   Bookmark,
@@ -1409,7 +1410,7 @@ function Report({ house, quote }: { house: House; quote: Quote | null }) {
     () => splitAbbreviations(house.record.reportBody ?? ''),
     [house.record.reportBody],
   )
-  const rehypePlugins = useMemo(() => [rehypeAbbreviations(abbreviations)], [abbreviations])
+  const rehypePlugins = useMemo(() => [rehypeAbbreviations(abbreviations), rehypeReportStyle], [abbreviations])
   const article = useRef<HTMLElement>(null)
   const tocRef = useRef<HTMLElement>(null)
   // From the text, so the table of contents is there in the first render: added later it would
