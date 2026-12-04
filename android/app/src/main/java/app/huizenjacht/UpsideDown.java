@@ -41,7 +41,9 @@ final class UpsideDown {
 
     /** The server's start page, telling the page the app can turn and whether it is turned. */
     static String startUrl(String server, Context context, @Nullable String page) {
-        return server + "/?" + QUERY + (isOn(context) ? "1" : "0") + (page == null ? "" : page);
+        // funda=1: this app has FundaActivity, so Huizenjacht shows "Zoek op Funda".
+        return server + "/?" + QUERY + (isOn(context) ? "1" : "0") + "&funda=1"
+                + (page == null ? "" : page);
     }
 
     /** For Activity.setRequestedOrientation in the WebView. */
