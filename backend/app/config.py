@@ -56,6 +56,11 @@ class Settings:
     backup_time: str = "03:00"
     backup_timezone: str = "Europe/Amsterdam"
     backup_keep_days: int = 5
+    # New houses and documents go to the reports repository as a branch inbox/... with a pull
+    # request (see inbox.py), never to main. Repository as owner/name, and a fine-grained token
+    # for that repository only (Contents and Pull requests: read and write). Empty: off.
+    inbox_repo: str = ""
+    inbox_token: str = ""
 
     @property
     def https(self) -> bool:
@@ -90,6 +95,8 @@ def load_settings() -> Settings:
         backup_time=os.environ.get("HJ_BACKUP_TIME", "03:00").strip(),
         backup_timezone=os.environ.get("HJ_BACKUP_TIMEZONE", "Europe/Amsterdam").strip(),
         backup_keep_days=int(os.environ.get("HJ_BACKUP_KEEP_DAYS", "5")),
+        inbox_repo=os.environ.get("HJ_INBOX_REPO", "").strip(),
+        inbox_token=os.environ.get("HJ_INBOX_TOKEN", "").strip(),
         map_enabled=os.environ.get("HJ_MAP", "true").lower() != "false",
         fetch_listings=os.environ.get("HJ_FETCH_LISTINGS", "false").lower() == "true",
         android_package=os.environ.get("HJ_ANDROID_PACKAGE", "").strip() or "app.huizenjacht",

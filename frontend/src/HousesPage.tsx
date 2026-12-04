@@ -11,6 +11,7 @@ import {
   STATUSES,
   type House,
   type SortKey,
+  inResearch,
 } from './house'
 import { rememberedView, rememberView, visibleHouses, type Filter } from './houseList'
 import { NewHouseDialog } from './NewHouseDialog'
@@ -171,6 +172,7 @@ function HouseCard({ house }: { house: House }) {
           <Photo house={house} />
           <div className="card-photo-top">
             <StatusBadge status={house.status} />
+            {inResearch(house.record) && <span className="badge tone-purple">In onderzoek</span>}
           </div>
           {house.mine.bezichtiging && (
             <span className="card-when" data-tip="Bezichtiging">

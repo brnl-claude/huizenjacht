@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { BookmarkletPanel } from './Bookmarklet'
-import { api, type Health, type ImportResult, type ImportStatus, type Me, type NightlyBackups, type StorageUsage } from './api'
+import { api, type Health, type ImportResult, type InboxInfo, type ImportStatus, type Me, type NightlyBackups, type StorageUsage } from './api'
 import { countText, filesBytes, formatBytes, STORAGE_CATEGORIES, storageShares } from './storage'
 import { applyUpdate, checkForUpdate, useUpdateReady } from './appUpdate'
 import { CHANGELOG, currentVersion, formatReleaseDate, latestAndroidRelease, markChangelogSeen } from './changelog'
@@ -308,6 +308,49 @@ function resultText(r: ImportResult): string {
   return parts.length ? parts.join(', ') : 'Geen rapporten gevonden'
 }
 
+/** Days until a date such as "2027-06-01 12:00:00 UTC" (GitHub's token expiry header). */
+export function daysUntil(value: string, now = Date.now()): number | null {
+  const time = Date.parse(value.replace(' UTC', 'Z').replace(' ', 'T'))
+  return Number.isNaN(time) ? null : Math.floor((time - now) / 86_400_000)
+}
+
+function InboxPanel() {
+  const [info, setInfo] = useState<InboxInfo | null>(null)
+  useEffect(() => {
+    api.inbox().then(setInfo, () => setInfo({ enabled: false }))
+  }, [])
+  if (!info) return null
+  const days = info.tokenExpires ? daysUntil(info.tokenExpires) : null
+  return (
+    <section className="panel">
+      <h2>Huizen en documenten toevoegen</h2>
+      {info.enabled ? (
+        <>
+          <p>
+            <span className={`dot ${info.error ? 'dot-off' : 'dot-ok'}`} /> Aan: nieuwe huizen (via de bladwijzer) en
+            documenten gaan als branch met een pull request naar {info.repo}, nooit naar main.
+          </p>
+          {info.error && <p className="small">Laatste fout: {info.error}</p>}
+          {!!info.waiting && <p className="small">{info.waiting} wacht(en) nog op versturen.</p>}
+          {days !== null && (
+            <p className={`small ${days <= 14 ? '' : 'muted'}`}>
+              {days < 0
+                ? 'Het GitHub-token is verlopen. Maak een nieuw token en zet het in de Helm chart.'
+                : `Het GitHub-token verloopt over ${days} ${days === 1 ? 'dag' : 'dagen'}${days <= 14 ? ': maak op tijd een nieuw.' : '.'}`}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="muted small">
+          Uit. Zet in de Helm chart <code>reports.inbox</code> aan met een fine-grained token voor alleen de
+          rapporten-repo (Contents en Pull requests: lezen en schrijven). Dan voegt de bladwijzer nieuwe huizen toe en
+          kun je bij een huis documenten insturen.
+        </p>
+      )}
+    </section>
+  )
+}
+
 function Reports() {
   const { refresh, notify } = useStore()
   const [status, setStatus] = useState<ImportStatus | null>(null)
@@ -370,6 +413,8 @@ function Reports() {
           </>
         )}
       </section>
+
+      <InboxPanel />
 
       <section className="panel">
         <h2>Uploaden</h2>
