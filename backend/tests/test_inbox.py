@@ -342,3 +342,42 @@ def test_new_layout_one_folder_per_house(tmp_path):
     assert found == ["huizen/kade-2.md", "huizen/laan-1/rapport.md"]
     assert documents_folder(reports, "laan-1") == house / "documenten"
     assert documents_folder(reports, "kade-2") == reports / "documenten" / "kade-2"
+
+
+def test_remarks_round_trip(tmp_path):
+    fake = FakeGitHub()
+    reports = tmp_path / "r"
+    (reports / "huizen" / "laan-1").mkdir(parents=True)
+    (reports / "huizen" / "laan-1" / "rapport.md").write_text("---\nid: laan-1\n---\n# Laan 1\n")
+    app = create_app(
+        settings(tmp_path, reports), github_transport=httpx2.MockTransport(fake.handle)
+    )
+    with TestClient(app) as client:
+        client.post("/api/import/scan")
+        assert (
+            client.post("/api/houses/laan-1/opmerkingen", json={"citaat": "x"}).status_code == 400
+        )
+        res = client.post(
+            "/api/houses/laan-1/opmerkingen",
+            json={"citaat": "Leefbaarometer 7", "kop": "Buurt", "vraag": "Klopt dit cijfer?"},
+        )
+        assert res.status_code == 201, res.text
+        item = res.json()
+        client.post("/api/inbox/sync")
+        files = fake.files(fake.pulls[0]["head"]["ref"])
+        manifest = yaml.safe_load(files[f"huizen/laan-1/inbox/{item['id']}/item.yaml"])
+        assert manifest["soort"] == "opmerking" and manifest["vraag"] == "Klopt dit cijfer?"
+        [remark] = client.get("/api/houses/laan-1/opmerkingen").json()
+        assert remark["status"] == "ingediend" and remark["antwoord"] is None
+        answer = reports / "huizen" / "laan-1" / "opmerkingen" / f"{item['id']}.yaml"
+        answer.parent.mkdir()
+        answer.write_text(
+            yaml.safe_dump(
+                {"id": item["id"], "status": "verwerkt", "antwoord": "Ja, buurtscore 7 van 9."}
+            )
+        )
+        [remark] = client.get("/api/houses/laan-1/opmerkingen").json()
+        assert remark["status"] == "verwerkt" and remark["antwoord"].startswith("Ja")
+        assert remark["citaat"] == "Leefbaarometer 7"
+        # The answers folder is no report.
+        assert [h["id"] for h in client.get("/api/houses").json()] == ["laan-1"]
