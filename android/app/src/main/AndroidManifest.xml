@@ -117,6 +117,32 @@
             </intent-filter>
         </activity>
 
+        <!-- Funda inside the app, with a button to add the house (FundaActivity).
+             huizenjacht://funda?token=... from Huizenjacht hands over the bookmarklet key;
+             a Funda link shared from Firefox or the Funda app opens there too. -->
+        <activity
+            android:name=".FundaActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="true"
+            android:label="@string/funda"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.huizenjacht.funda"
+            android:theme="@style/WebViewTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="funda"
+                    android:scheme="huizenjacht" />
+            </intent-filter>
+            <intent-filter android:label="@string/fundaShare">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".WebViewActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"

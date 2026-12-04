@@ -13,6 +13,16 @@
  */
 
 const KEY = 'hj.upsideDown'
+const FUNDA_KEY = 'hj.fundaBrowser'
+
+/** Whether this is the Android app with its own Funda browser (FundaActivity, 0.36.0). */
+export function hasFundaBrowser(): boolean {
+  try {
+    return sessionStorage.getItem(FUNDA_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 type State = { on: boolean }
 
@@ -34,8 +44,14 @@ export function readAppLaunch(): void {
   const params = new URLSearchParams(location.search)
   if (params.get('android') !== 'draai') return
   save({ on: params.get('draai') === '1' })
+  try {
+    if (params.get('funda') === '1') sessionStorage.setItem(FUNDA_KEY, '1')
+  } catch {
+    // no storage: no Funda button
+  }
   params.delete('android')
   params.delete('draai')
+  params.delete('funda')
   const query = params.toString()
   history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`)
 }

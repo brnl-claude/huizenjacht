@@ -26,6 +26,20 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.36.0',
+    date: '2026-12-04',
+    title: 'Funda in de Android-app',
+    changes: [
+      'In de Android-app staat bij Huizen de knop Zoek op Funda. Je bladert dan op Funda in de app zelf.',
+      'Op een huis tik je op Toevoegen aan Huizenjacht: een nieuw huis gaat naar Huizen beoordelen, bij een bestaand huis wordt de advertentie bijgewerkt.',
+    ],
+    android: [
+      'Funda in de app (Zoek op Funda), met onderin de knop Toevoegen aan Huizenjacht.',
+      'Een Funda-link delen vanuit Firefox of de Funda-app opent hem in Huizenjacht, klaar om toe te voegen.',
+      'App-icoon ingedrukt houden: snelkoppeling Zoek op Funda.',
+    ],
+  },
+  {
     version: '0.35.0',
     date: '2026-12-04',
     title: 'Opmerkingen bij het rapport',
