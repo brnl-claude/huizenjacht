@@ -293,7 +293,17 @@ MAX_BROCHURE_BYTES = 50 * 1024 * 1024
 _POSTCODE = re.compile(r"\b(\d{4}\s?[A-Z]{2})\b")
 
 
+def _clean(value: object) -> str:
+    """One line of text without quotes around it (Funda's data sometimes has them)."""
+    return " ".join(str(value or "").split()).strip(" \"'“”„‘’,")
+
+
 def listing_address(html: str, url: str) -> dict[str, str]:
+    found = _listing_address(html, url)
+    return {k: _clean(v) for k, v in found.items()}
+
+
+def _listing_address(html: str, url: str) -> dict[str, str]:
     """Street and number, postcode and town of a Funda listing, for a new house.
 
     Tried in order: the structured data on the page, its title ("Huis te koop: Laan 1 1234 AB
