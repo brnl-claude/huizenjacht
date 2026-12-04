@@ -26,6 +26,17 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.37.0',
+    date: '2026-12-04',
+    title: 'Rustiger rapport en checklist',
+    changes: [
+      'Het rapport leest prettiger: meer ruimte tussen de onderdelen, duidelijke koppen met een oranje streepje en kortere regels op een groot scherm.',
+      'Tabellen staan in een kader met afwisselende regels. Een tabel met kenmerk en waarde staat op de telefoon onder elkaar in plaats van in twee smalle kolommen.',
+      'Pluspunten zijn groen en minpunten rood gemarkeerd, punten voor de bezichtiging oranje.',
+      'Elk checklistpunt is een eigen kaartje met links de kleur van je antwoord: groen, oranje of rood.',
+    ],
+  },
+  {
     version: '0.36.2',
     date: '2026-12-04',
     title: 'Kleinere Funda-knop',
