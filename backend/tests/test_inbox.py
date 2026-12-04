@@ -381,3 +381,19 @@ def test_remarks_round_trip(tmp_path):
         assert remark["citaat"] == "Leefbaarometer 7"
         # The answers folder is no report.
         assert [h["id"] for h in client.get("/api/houses").json()] == ["laan-1"]
+
+
+def test_android_funda_browser_skips_bookmarklet_version(tmp_path):
+    fake = FakeGitHub()
+    app = create_app(
+        settings(tmp_path),
+        listing_transport=httpx2.MockTransport(lambda r: httpx2.Response(404)),
+        github_transport=httpx2.MockTransport(fake.handle),
+    )
+    with TestClient(app) as client:
+        token = client.get("/api/bookmarklet").json()["token"]
+        old = {"token": token, "url": URL, "html": PAGE, "v": 1}
+        assert client.post("/api/bookmarklet/page", content=json.dumps(old)).status_code == 426
+        android = {"token": token, "url": URL, "html": PAGE, "bron": "android"}
+        res = client.post("/api/bookmarklet/page", content=json.dumps(android))
+        assert res.status_code == 201 and "Toegevoegd" in res.json()["message"]

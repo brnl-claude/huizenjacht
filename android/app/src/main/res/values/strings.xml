@@ -7,6 +7,8 @@
     <string name="shareSending">Versturen naar Huizenjacht…</string>
     <string name="shareLogin">Log eerst in en deel het daarna opnieuw.</string>
     <string name="shareUnsupported">Je Huizenjacht-server kan nog geen gedeelde bestanden ontvangen. Werk de server bij.</string>
+    <string name="funda">Zoek op Funda</string>
+    <string name="fundaShare">Huis toevoegen</string>
     <string name="shareFailed">Delen is mislukt: %1$s</string>
 
     <!-- SetupActivity: the server address. -->

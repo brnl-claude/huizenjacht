@@ -800,7 +800,9 @@ def create_app(
             return answer(
                 403, "Deze bladwijzer is verlopen. Zet hem opnieuw neer vanuit Huizenjacht."
             )
-        if data.get("v") != BOOKMARKLET_VERSION:
+        # The Android app's Funda browser (FundaActivity) sends the same page, with its own
+        # copy of the script, so it is not tied to the bookmarklet's version.
+        if data.get("v") != BOOKMARKLET_VERSION and data.get("bron") != "android":
             return answer(426, BOOKMARKLET_OUTDATED, outdated=True)
         if not is_funda_listing(url):
             return answer(

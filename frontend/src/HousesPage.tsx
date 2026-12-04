@@ -16,10 +16,12 @@ import {
 import { rememberedView, rememberView, visibleHouses, type Filter } from './houseList'
 import { NewHouseDialog } from './NewHouseDialog'
 import { useStore } from './store'
+import { api } from './api'
+import { hasFundaBrowser } from './upsideDown'
 import { EnergyLabel, FavoriteButton, Photo, ProgressBar, ScorePill, StatusBadge } from './ui'
 
 export function HousesPage() {
-  const { houses, loading, error, refresh } = useStore()
+  const { houses, loading, error, refresh, notify } = useStore()
   const [view, setView] = useState(rememberedView)
   const { query, filter, sort } = view
   const change = (next: Partial<typeof view>) => {
@@ -67,6 +69,20 @@ export function HousesPage() {
             {counts.actief} actief{counts.favoriet ? ` · ${counts.favoriet} favoriet` : ''}
           </p>
         </div>
+        {hasFundaBrowser() && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              void api.bookmarklet().then(
+                ({ token }) => location.assign(`huizenjacht://funda?token=${encodeURIComponent(token)}`),
+                () => notify('Kon Funda niet openen.', 'error'),
+              )
+            }
+          >
+            <Search size={16} /> Zoek op Funda
+          </button>
+        )}
       </div>
 
       {error && (
