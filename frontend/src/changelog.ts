@@ -26,6 +26,12 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.36.2',
+    date: '2026-12-04',
+    title: 'Kleinere Funda-knop',
+    changes: ['De knop Zoek op Funda in Mijn huizen is een kleine knop naast de titel.'],
+  },
+  {
     version: '0.36.1',
     date: '2026-12-04',
     title: 'Geen dubbel huis meer via Funda',
