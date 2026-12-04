@@ -69,6 +69,8 @@ export type Status =
   | 'afgevallen'
 
 export type Mine = Partial<Fields> & {
+  /** The day the bookmarklet added this house for the research project. */
+  onderzoek?: string
   status?: Status
   favoriet?: boolean
   cijfer?: number
@@ -103,6 +105,36 @@ export type Listing = {
   fetchedAt: string
 }
 
+/** New houses and documents sent to the research project as a branch with a pull request. */
+export type InboxStatus = 'wachtrij' | 'ingediend' | 'in_behandeling' | 'verwerkt' | 'afgewezen'
+export type InboxItem = {
+  id: string
+  house: string
+  kind: 'nieuw' | 'documenten' | 'opmerking'
+  person: string | null
+  note: string
+  status: InboxStatus
+  files: { naam: string; grootte: number }[]
+  skipped: { naam: string; reden: string }[]
+  prUrl: string | null
+  message: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export const INBOX_LABELS: Record<InboxStatus, string> = {
+  wachtrij: 'Wacht op versturen',
+  ingediend: 'Ingediend',
+  in_behandeling: 'In behandeling',
+  verwerkt: 'Verwerkt',
+  afgewezen: 'Afgewezen',
+}
+
+/** Added from Funda and not yet in a report: the research project is on it. */
+export function inResearch(record: HouseRecord): boolean {
+  return Boolean(record.mine.onderzoek) && record.source !== 'report-dir'
+}
+
 export type HouseRecord = {
   id: string
   source: 'report-dir' | 'upload' | 'manual'
@@ -115,6 +147,7 @@ export type HouseRecord = {
   listing?: Listing | null
   /** Photos, videos and voice memos, shared by everyone. */
   media?: Media[]
+  inbox?: InboxItem[]
 }
 
 export type House = Fields & {

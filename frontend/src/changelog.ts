@@ -26,6 +26,19 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.34.0',
+    date: '2026-12-04',
+    title: 'Nieuwe huizen en documenten naar Huizen beoordelen',
+    changes: [
+      'De bladwijzer voegt nu ook nieuwe huizen toe. Het huis staat meteen in de app als "In onderzoek", met de advertentie, de foto\'s en de brochure.',
+      'Bij Documenten van een huis kun je zelf documenten insturen: losse bestanden of een zip, die de app uitpakt.',
+      'Alles gaat als eigen branch naar de rapporten-repo, nooit naar main. Huizen beoordelen verwerkt het in het rapport.',
+      'Bij elk ingestuurd item zie je hoe het ervoor staat: ingediend, in behandeling, verwerkt of afgewezen met de reden.',
+      'Instellingen → Rapporten laat zien of insturen aan staat en wanneer het GitHub-token verloopt.',
+      'Rapporten mogen nu ook in één map per huis staan (huizen/<id>/rapport.md met documenten/ ernaast).',
+    ],
+  },
+  {
     version: '0.33.0',
     date: '2026-12-02',
     title: 'Afkortingen uitgelegd in het rapport',

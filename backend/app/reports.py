@@ -212,9 +212,16 @@ def _documents(value: Any) -> list[dict[str, str]]:
 DOCUMENTS_DIR = "documenten"
 
 
+# Folders inside a house's folder (huizen/<id>/) that hold no report.
+HOUSE_SUBFOLDERS = {DOCUMENTS_DIR, "opmerkingen", "inbox"}
+REPORT_NAMES = {"rapport.md", "rapport.markdown", "rapport.json"}
+
+
 def documents_folder(reports_dir: Path, house_id: str) -> Path:
-    """Where a house's documents sit in the reports repository: documenten/<id>/."""
-    return reports_dir / DOCUMENTS_DIR / house_id
+    """Where a house's documents sit in the reports repository: huizen/<id>/documenten/ since
+    0.34.0 (one folder per house), before that documenten/<id>/."""
+    new = reports_dir / "huizen" / house_id / DOCUMENTS_DIR
+    return new if new.is_dir() else reports_dir / DOCUMENTS_DIR / house_id
 
 
 def find_documents(folder: Path) -> list[Path]:
@@ -355,6 +362,10 @@ def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+# Files at the top of the reports repository that describe it and are no house.
+TOP_LEVEL_DOCS = {"readme", "template", "sjabloon", "werkwijze", "protocol", "changelog"}
+
+
 def find_reports(folder: Path) -> list[Path]:
     """Report files in a folder and its subfolders, skipping hidden ones and READMEs at the top."""
     found = []
@@ -365,9 +376,16 @@ def find_reports(folder: Path) -> list[Path]:
         # The documents of a house are no reports, even a Markdown file among them.
         if len(rel.parts) > 1 and rel.parts[0] == DOCUMENTS_DIR:
             continue
+        if any(part in HOUSE_SUBFOLDERS for part in rel.parts[1:-1]):
+            continue
         if not path.is_file() or path.suffix.lower() not in REPORT_SUFFIXES:
             continue
-        if len(rel.parts) == 1 and path.stem.lower() in {"readme", "template", "sjabloon"}:
+        if len(rel.parts) == 1 and path.stem.lower() in TOP_LEVEL_DOCS:
+            continue
+        # In a house's own folder only rapport.md is the report.
+        if path.name.lower() not in REPORT_NAMES and any(
+            (path.parent / name).is_file() for name in REPORT_NAMES
+        ):
             continue
         found.append(path)
     return found

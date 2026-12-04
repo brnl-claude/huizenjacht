@@ -765,6 +765,9 @@ pre {
   position: absolute;
   top: 10px;
   left: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .photo {
   width: 100%;
@@ -3810,4 +3813,59 @@ a[aria-label],
   .quote-bar-label {
     display: none;
   }
+}
+
+/* Sending documents to Huizen beoordelen (inbox) */
+.inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.inbox-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.inbox-new ul,
+.inbox-items {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.inbox-new li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.inbox-new li span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inbox-new .field textarea {
+  width: 100%;
+}
+.inbox-items li {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.inbox-items p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.inbox-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-head {
+  flex-wrap: wrap;
+}
+.inbox-item-head a,
+.inbox-item-head button {
+  margin-left: auto;
 }

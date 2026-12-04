@@ -33,8 +33,11 @@ import {
   Zap,
   Share2,
   TableOfContents,
+  Upload,
+  Send,
+  FlaskConical,
 } from 'lucide-react'
-import { api } from './api'
+import { api, type InboxInfo } from './api'
 import {
   checklistFor,
   pointNumbers,
@@ -64,6 +67,9 @@ import {
   ASPECTS,
   STATUSES,
   EARLIER,
+  INBOX_LABELS,
+  inResearch,
+  type InboxItem,
   type CheckEntry,
   type Document,
   type Other,
@@ -1116,18 +1122,192 @@ function fileSize(bytes?: number): string {
   return `${(bytes / 1024 / 1024).toLocaleString('nl-NL', { maximumFractionDigits: 1 })} MB`
 }
 
+let inboxInfo: Promise<InboxInfo> | null = null
+function useInboxInfo(): InboxInfo | null {
+  const [info, setInfo] = useState<InboxInfo | null>(null)
+  useEffect(() => {
+    inboxInfo ??= api.inbox().catch(() => {
+      inboxInfo = null
+      return { enabled: false }
+    })
+    let current = true
+    void inboxInfo.then((i) => current && setInfo(i))
+    return () => {
+      current = false
+    }
+  }, [])
+  return info
+}
+
+const INBOX_TONES: Record<InboxItem['status'], string> = {
+  wachtrij: 'tone-muted',
+  ingediend: 'tone-blue',
+  in_behandeling: 'tone-purple',
+  verwerkt: 'tone-green',
+  afgewezen: 'tone-orange',
+}
+
+/** Send documents (loose files or a zip) to Huizen beoordelen, and see what became of them. */
+function SendDocuments({ house }: { house: House }) {
+  const { notify, replace } = useStore()
+  const info = useInboxInfo()
+  const input = useRef<HTMLInputElement>(null)
+  const [files, setFiles] = useState<File[]>([])
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const items = [...(house.record.inbox ?? [])].reverse()
+  if (!info?.enabled && !items.length) return null
+
+  const send = async () => {
+    setBusy(true)
+    try {
+      await api.sendDocuments(house.id, files, note)
+      setFiles([])
+      setNote('')
+      notify('Verstuurd naar Huizen beoordelen.')
+      replace(await api.house(house.id))
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Versturen mislukt.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const cancel = async (item: InboxItem) => {
+    try {
+      await api.cancelInbox(item.id)
+      replace(await api.house(house.id))
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Weghalen mislukt.', 'error')
+    }
+  }
+
+  return (
+    <section className="panel inbox">
+      {info?.enabled && (
+        <>
+          <div className="inbox-head">
+            <h2>
+              <Upload size={18} /> Documenten toevoegen
+            </h2>
+            <button type="button" className="btn btn-small" disabled={busy} onClick={() => input.current?.click()}>
+              <Plus size={16} /> Kies bestanden
+            </button>
+          </div>
+          <p className="muted small">
+            Losse bestanden of een zip. Huizen beoordelen verwerkt ze in het rapport; daarna staan ze hieronder bij de
+            documenten.
+          </p>
+          <input
+            ref={input}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              const chosen = [...(e.target.files ?? [])]
+              setFiles((f) => [...f, ...chosen])
+              e.target.value = ''
+            }}
+          />
+          {files.length > 0 && (
+            <div className="inbox-new">
+              <ul>
+                {files.map((f, i) => (
+                  <li key={i}>
+                    <FileText size={16} aria-hidden="true" /> <span>{f.name}</span>
+                    <span className="muted small">{fileSize(f.size)}</span>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-ghost"
+                      aria-label={`${f.name} weghalen`}
+                      onClick={() => setFiles((all) => all.filter((_, j) => j !== i))}
+                    >
+                      <X size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <label className="field">
+                <span>Toelichting (niet verplicht)</span>
+                <textarea
+                  rows={2}
+                  value={note}
+                  maxLength={4000}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Bijvoorbeeld: bouwkundig rapport van de makelaar, 3 december"
+                />
+              </label>
+              <div className="row">
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void send()}>
+                  <Send size={16} /> {busy ? 'Versturen…' : 'Versturen'}
+                </button>
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setFiles([])}>
+                  Annuleren
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {items.length > 0 && (
+        <ul className="inbox-items">
+          {items.map((item) => (
+            <li key={item.id}>
+              <div className="inbox-item-head">
+                <span className={`badge ${INBOX_TONES[item.status]}`}>{INBOX_LABELS[item.status]}</span>
+                <span className="small">
+                  {item.kind === 'nieuw' ? 'Nieuw huis' : item.kind === 'opmerking' ? 'Opmerking' : 'Documenten'} ·{' '}
+                  {new Date(item.createdAt).toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short' })}
+                </span>
+                {item.prUrl && (
+                  <a href={item.prUrl} target="_blank" rel="noreferrer" className="small" aria-label="Op GitHub">
+                    <ExternalLink size={14} />
+                  </a>
+                )}
+                {item.status === 'wachtrij' && (
+                  <button
+                    type="button"
+                    className="btn btn-small btn-ghost"
+                    aria-label="Niet versturen"
+                    title="Niet versturen"
+                    onClick={() => void cancel(item)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+              {item.files.length > 0 && <p className="small">{item.files.map((f) => f.naam).join(', ')}</p>}
+              {item.note && <p className="small muted">{item.note}</p>}
+              {item.skipped.length > 0 && (
+                <p className="small muted">Niet meegestuurd: {item.skipped.map((s) => `${s.naam} (${s.reden})`).join(', ')}</p>
+              )}
+              {item.message && (
+                <p className={`small ${item.status === 'afgewezen' ? '' : 'muted'}`}>
+                  {item.status === 'afgewezen' ? 'Reden: ' : ''}
+                  {item.message}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 function Documents({ house, documents, onOpen }: { house: House; documents: Document[]; onOpen: (doc: Document) => void }) {
   if (!documents.length) {
     return (
-      <div className="panel">
-        <p className="muted">
-          Bij dit huis zijn nog geen documenten. Huizen beoordelen zet ze in de rapporten-repo, in
-          documenten/{house.id}/.
-        </p>
-      </div>
+      <>
+        <SendDocuments house={house} />
+        <div className="panel">
+          <p className="muted">Bij dit huis zijn nog geen documenten.</p>
+        </div>
+      </>
     )
   }
   return (
+    <>
+    <SendDocuments house={house} />
     <section className="panel documents">
       <h2>
         <FileText size={18} /> Documenten <small>{documents.length}</small>
@@ -1178,6 +1358,7 @@ function Documents({ house, documents, onOpen }: { house: House; documents: Docu
         })}
       </ul>
     </section>
+    </>
   )
 }
 
@@ -1256,6 +1437,17 @@ function Report({ house, quote }: { house: House; quote: Quote | null }) {
     return () => observer.disconnect()
   }, [toc])
 
+  if (!body && inResearch(house.record)) {
+    return (
+      <div className="panel">
+        <p>
+          <FlaskConical size={16} aria-hidden="true" /> Huizen beoordelen onderzoekt dit huis. Het rapport verschijnt
+          hier zodra het klaar is.
+        </p>
+        <p className="muted small">De voortgang staat bij Documenten.</p>
+      </div>
+    )
+  }
   if (!body) {
     return (
       <div className="panel">

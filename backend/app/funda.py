@@ -287,3 +287,85 @@ def remote_photos(folder: Path) -> list[str]:
 
 def photo_files(folder: Path) -> list[Path]:
     return sorted(folder.glob("photo-*")) if folder.is_dir() else []
+
+
+MAX_BROCHURE_BYTES = 50 * 1024 * 1024
+_POSTCODE = re.compile(r"\b(\d{4}\s?[A-Z]{2})\b")
+
+
+def listing_address(html: str, url: str) -> dict[str, str]:
+    """Street and number, postcode and town of a Funda listing, for a new house.
+
+    Tried in order: the structured data on the page, its title ("Huis te koop: Laan 1 1234 AB
+    Plaats"), and the listing's web address (/detail/koop/<plaats>/huis-<straat-nr>/<id>/)."""
+    soup = BeautifulSoup(html, "html.parser")
+    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+        try:
+            data = json.loads(script.string or "")
+        except ValueError:
+            continue
+        for node in data if isinstance(data, list) else [data]:
+            address = node.get("address") if isinstance(node, dict) else None
+            if isinstance(address, dict) and address.get("streetAddress"):
+                return {
+                    "adres": " ".join(str(address["streetAddress"]).split()),
+                    "postcode": str(address.get("postalCode") or "").strip(),
+                    "plaats": str(address.get("addressLocality") or "").strip(),
+                }
+    title = page_summary(html).get("title") or ""
+    title = re.sub(r"\s*\[funda\]\s*$", "", " ".join(str(title).split()))
+    title = re.sub(r"^.*?\bte koop:\s*", "", title, flags=re.I)
+    match = _POSTCODE.search(title)
+    if match and match.start() > 0:
+        return {
+            "adres": title[: match.start()].strip(" ,"),
+            "postcode": match.group(1),
+            "plaats": title[match.end() :].strip(" ,"),
+        }
+    parts = [p for p in urlparse(url).path.split("/") if p]
+    if len(parts) >= 4 and parts[0] == "detail":
+        town = re.sub(r"-[a-z]{2}$", "", parts[2]).replace("-", " ").title()
+        street = re.sub(r"^(huis|appartement|parkeergelegenheid|bouwgrond)-", "", parts[3])
+        words = street.split("-")
+        number = next((i for i, w in enumerate(words) if w[:1].isdigit()), len(words))
+        adres = " ".join(words[:number]).title()
+        if number < len(words):
+            adres += " " + "-".join(words[number:]).upper()
+        return {"adres": adres, "postcode": "", "plaats": town}
+    return {"adres": "", "postcode": "", "plaats": ""}
+
+
+def brochure_url(html: str, page_url: str) -> str | None:
+    """The listing's "Download brochure" link: a PDF on Funda's own servers."""
+    soup = BeautifulSoup(html, "html.parser")
+    for link in soup.find_all("a", href=True):
+        href = urljoin(page_url, link["href"])
+        text = " ".join(link.get_text(" ").split()).lower()
+        pdf = href.lower().split("?")[0].endswith(".pdf")
+        if "brochure" in text and is_photo_host(href) and pdf:
+            return href
+    return None
+
+
+def fetch_brochure(client: httpx2.Client, url: str, referer: str) -> bytes:
+    """Download a brochure from Funda; raises ValueError with the reason if that fails."""
+    for _ in range(4):
+        if not is_photo_host(url):
+            raise ValueError("niet van funda.nl")
+        response = client.get(
+            url,
+            headers={**HEADERS, "Accept": "application/pdf", "Referer": referer},
+            timeout=60,
+            follow_redirects=False,
+        )
+        if response.status_code in (301, 302, 303, 307, 308):
+            url = urljoin(url, response.headers.get("location", ""))
+            continue
+        if response.status_code != 200:
+            raise ValueError(f"HTTP {response.status_code}")
+        if len(response.content) > MAX_BROCHURE_BYTES:
+            raise ValueError("groter dan 50 MB")
+        if not response.content.startswith(b"%PDF"):
+            raise ValueError("geen pdf")
+        return response.content
+    raise ValueError("te veel doorverwijzingen")

@@ -1,7 +1,7 @@
 import { navigate } from './nav'
 import { useEffect, useRef, useState } from 'react'
-import { Bookmark, Check, Copy, Download, RotateCcw } from 'lucide-react'
-import { api, ApiError } from './api'
+import { Bookmark, Check, Copy, Download, Plus, RotateCcw } from 'lucide-react'
+import { api, ApiError, type InboxInfo } from './api'
 import { displayAddress, type House } from './house'
 import { errorText, useStore } from './store'
 
@@ -131,8 +131,28 @@ export function ReceivePage() {
     }
   }, [])
 
+  const [inbox, setInbox] = useState<InboxInfo | null>(null)
+  useEffect(() => {
+    api.inbox().then(setInbox, () => setInbox(null))
+  }, [])
   const match = page ? findHouse(houses, page.url) : undefined
   const target = choice ?? match?.id ?? ''
+
+  async function addNew() {
+    if (!page) return
+    setBusy(true)
+    setError(null)
+    try {
+      const added = await api.newHouseFromListing(page.url, page.html, page.photos)
+      replace(await api.house(added.house))
+      notify(added.message, 'info')
+      navigate(`#/huis/${encodeURIComponent(added.house)}`)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function save() {
     if (!page) return
@@ -222,10 +242,21 @@ export function ReceivePage() {
         <section className="panel receive">
           <p className="muted small">Van {host}</p>
           <h2>{title || page.url}</h2>
-          <div className="notice notice-error">
-            Dit huis staat nog niet in Huizenjacht. Huizen komen erin via de rapporten; daarna kun je de advertentie
-            hier opslaan.
-          </div>
+          {inbox?.enabled ? (
+            <>
+              <p>Dit huis staat nog niet in Huizenjacht.</p>
+              {error && <div className="notice notice-error">{error}</div>}
+              <button className="btn btn-primary" disabled={busy} onClick={() => void addNew()}>
+                <Plus size={16} /> {busy ? 'Toevoegen…' : 'Toevoegen als nieuw huis'}
+              </button>
+              <p className="muted small">Huizen beoordelen krijgt de advertentie en de brochure en maakt het rapport.</p>
+            </>
+          ) : (
+            <div className="notice notice-error">
+              Dit huis staat nog niet in Huizenjacht. Huizen komen erin via de rapporten; daarna kun je de advertentie
+              hier opslaan.
+            </div>
+          )}
         </section>
       </div>
     )
@@ -304,8 +335,8 @@ export function BookmarkletPanel() {
           <li>Open een huis op Funda en klik op de bladwijzer.</li>
           <li>
             Rechtsonder op de pagina zie je of het gelukt is. Het huis wordt herkend aan het Funda-nummer. De bladwijzer
-            werkt alleen op Funda en alleen voor huizen die al in de app staan; nieuwe huizen komen erin via de
-            rapporten.
+            werkt alleen op Funda. Staat het huis nog niet in de app, dan voegt hij het toe als nieuw huis en krijgt
+            Huizen beoordelen de advertentie en de brochure (als dat in Instellingen → Rapporten aan staat).
           </li>
         </ol>
         <p className="muted small">
