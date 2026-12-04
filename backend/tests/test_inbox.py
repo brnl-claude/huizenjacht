@@ -397,3 +397,63 @@ def test_android_funda_browser_skips_bookmarklet_version(tmp_path):
         android = {"token": token, "url": URL, "html": PAGE, "bron": "android"}
         res = client.post("/api/bookmarklet/page", content=json.dumps(android))
         assert res.status_code == 201 and "Toegevoegd" in res.json()["message"]
+
+
+def test_quoted_address_and_same_house(tmp_path):
+    ld = {
+        "address": {
+            "streetAddress": '"Overhagenseweg 11"',
+            "postalCode": '"6883 GR"',
+            "addressLocality": '"Velp"',
+        }
+    }
+    page = f'<script type="application/ld+json">{json.dumps(ld)}</script>' + PAGE
+    assert listing_address(page, URL) == {
+        "adres": "Overhagenseweg 11",
+        "postcode": "6883 GR",
+        "plaats": "Velp",
+    }
+    fake = FakeGitHub()
+    reports = tmp_path / "r"
+    (reports / "huizen").mkdir(parents=True)
+    # The report has no Funda link, so only the address can tell it is the same house.
+    (reports / "huizen" / "overhagenseweg-11-velp.md").write_text(
+        "---\nid: overhagenseweg-11-velp\nadres: Overhagenseweg 11\nplaats: Velp\n---\n# x\n"
+    )
+    app = create_app(
+        settings(tmp_path, reports),
+        listing_transport=httpx2.MockTransport(lambda r: httpx2.Response(404)),
+        github_transport=httpx2.MockTransport(fake.handle),
+    )
+    with TestClient(app) as client:
+        client.post("/api/import/scan")
+        token = client.get("/api/bookmarklet").json()["token"]
+        res = client.post(
+            "/api/bookmarklet/page",
+            content=json.dumps({"token": token, "url": URL, "html": page, "bron": "android"}),
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["house"] == "overhagenseweg-11-velp"
+        assert [h["id"] for h in client.get("/api/houses").json()] == ["overhagenseweg-11-velp"]
+        client.post("/api/inbox/sync")
+        assert fake.pulls == []
+
+
+def test_startup_removes_unused_quoted_copy(tmp_path):
+    reports = tmp_path / "r"
+    (reports / "huizen").mkdir(parents=True)
+    (reports / "huizen" / "laan-1-velp.md").write_text(
+        "---\nid: laan-1-velp\nadres: Laan 1\nplaats: Velp\n---\n# x\n"
+    )
+    with TestClient(create_app(settings(tmp_path, reports, inbox=False))) as client:
+        client.post("/api/import/scan")
+        copy = client.post(
+            "/api/houses", json={"adres": '"Laan 1"', "plaats": '"Velp"', "onderzoek": "2026-12-04"}
+        ).json()
+        used = client.post(
+            "/api/houses", json={"adres": '"Kade 2"', "plaats": "Velp", "onderzoek": "2026-12-04"}
+        ).json()
+    with TestClient(create_app(settings(tmp_path, reports, inbox=False))) as client:
+        houses = {h["id"]: h for h in client.get("/api/houses").json()}
+        assert copy["id"] not in houses and "laan-1-velp" in houses
+        assert houses[used["id"]]["mine"]["adres"] == "Kade 2"
