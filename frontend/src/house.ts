@@ -130,9 +130,34 @@ export const INBOX_LABELS: Record<InboxStatus, string> = {
   afgewezen: 'Afgewezen',
 }
 
-/** Added from Funda and not yet in a report: the research project is on it. */
-export function inResearch(record: HouseRecord): boolean {
+/** Sent to the research project and not yet in a report. */
+export function sentForResearch(record: HouseRecord): boolean {
   return Boolean(record.mine.onderzoek) && record.source !== 'report-dir'
+}
+
+/** The research project has picked the house up (label in-behandeling on its pull request, or
+ * already merged) and the report is on its way. Until then the house is only sent. */
+export function inResearch(record: HouseRecord): boolean {
+  return researchStage(record) === 'onderzoek'
+}
+
+export type ResearchStage = 'wachtrij' | 'verstuurd' | 'onderzoek'
+
+/** Where a house sent for research is: waiting to be sent, sent (its pull request exists), or
+ * picked up by the research project. Null when it was not sent or its report is in. */
+export function researchStage(record: HouseRecord): ResearchStage | null {
+  if (!sentForResearch(record)) return null
+  const statuses = new Set((record.inbox ?? []).map((item) => item.status))
+  if (statuses.has('in_behandeling') || statuses.has('verwerkt')) return 'onderzoek'
+  if (statuses.has('ingediend')) return 'verstuurd'
+  if (statuses.has('wachtrij')) return 'wachtrij'
+  return null
+}
+
+export const RESEARCH_BADGES: Record<ResearchStage, { label: string; tone: string }> = {
+  wachtrij: { label: 'Wacht op versturen', tone: 'tone-muted' },
+  verstuurd: { label: 'Verstuurd', tone: 'tone-blue' },
+  onderzoek: { label: 'In onderzoek', tone: 'tone-purple' },
 }
 
 export type HouseRecord = {
