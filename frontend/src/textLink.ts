@@ -91,3 +91,37 @@ export function highlight(range: Range | null): void {
     sel?.addRange(range)
   }
 }
+
+const BLOCK = /^(P|DIV|LI|UL|OL|TD|TH|TR|TABLE|H[1-6]|BLOCKQUOTE|PRE|DT|DD|DL|SECTION|ARTICLE)$/
+
+/** The nearest block element around a node: text in another block gets a space in between. */
+function blockOf(node: Node): Node | null {
+  for (let n = node.parentNode; n; n = n.parentNode) {
+    if (n.nodeType === 1 && BLOCK.test((n as Element).tagName)) return n
+  }
+  return null
+}
+
+/**
+ * The text a selection covers, as it is in the report. Not `Selection.toString()`: that gives
+ * the text as shown, so in upper case under `text-transform`, and browsers leave out pieces
+ * such as an abbreviation with a tip. This reads the text nodes themselves.
+ */
+export function rangeText(range: Range): string {
+  const root = range.commonAncestorContainer
+  if (root.nodeType === 3) return (root.textContent ?? '').slice(range.startOffset, range.endOffset)
+  let text = ''
+  let lastBlock: Node | null | undefined
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!range.intersectsNode(n)) continue
+    let piece = n.textContent ?? ''
+    if (n === range.endContainer) piece = piece.slice(0, range.endOffset)
+    if (n === range.startContainer) piece = piece.slice(range.startOffset)
+    const block = blockOf(n)
+    if (lastBlock !== undefined && block !== lastBlock) text += ' '
+    lastBlock = block
+    text += piece
+  }
+  return text
+}
