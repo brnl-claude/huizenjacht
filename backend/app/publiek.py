@@ -114,10 +114,10 @@ def _markdown(text: str) -> str:
 
 
 # Abbreviations, like frontend/src/abbreviations.ts: a line "*[OV]: Openbaar vervoer" defines
-# one; every whole-word OV outside code and links then gets its meaning as a tip.
+# one; every whole-word OV outside code, links and headings then gets its meaning as a tip.
 _DEFINITION = re.compile(r"^ {0,3}\*\[([^\]\n]+)\]:[ \t]*(.*?)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
-_NO_TIPS = {"code", "pre", "a", "abbr"}
+_NO_TIPS = {"code", "pre", "a", "abbr", "h1", "h2", "h3", "h4", "h5", "h6"}
 _LINK_TITLE = re.compile(r'<a href="#" title="([^"]*)">(.*?)</a>', re.S)
 
 

@@ -69,8 +69,9 @@ type Node = {
   children?: Node[]
 }
 
-// No tips inside these: code means what it says, and a link has its own action.
-const SKIP = new Set(['code', 'pre', 'a', 'abbr'])
+// No tips inside these: code means what it says, a link has its own action, and a heading
+// looks calmer without (the text below it names the abbreviation again).
+const SKIP = new Set(['code', 'pre', 'a', 'abbr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
 
 /** A rehype plugin for react-markdown that puts each abbreviation in an <abbr> with a tip. */
 export function rehypeAbbreviations(abbreviations: Abbreviations) {
