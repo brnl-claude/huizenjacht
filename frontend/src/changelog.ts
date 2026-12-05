@@ -26,6 +26,15 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.37.2',
+    date: '2026-12-05',
+    title: 'Citaat zoals het in het rapport staat, rustiger kopjes',
+    changes: [
+      'Een opmerking of link bij geselecteerde tekst neemt de tekst nu over zoals die in het rapport staat: niet meer in hoofdletters bij een vetgedrukt kopje of tabelkop, en met afkortingen als VvE erbij.',
+      'Kopjes in het rapport krijgen geen afkortings-tip meer: dat oogt rustiger, en de tekst eronder noemt de afkorting meestal nog.',
+    ],
+  },
+  {
     version: '0.37.1',
     date: '2026-12-05',
     title: 'In onderzoek pas als het onderzoek begint',

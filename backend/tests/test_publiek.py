@@ -114,6 +114,7 @@ def test_abbreviations_get_a_tip_and_a_list(tmp_path):
     from app import publiek
 
     body, found = publiek.split_abbreviations(
+        "## Kosten VvE\n\n"
         "Het OV, de VvE's en `OV`. [OV](https://x.nl) en OVERAL.\n"
         '[WOZ](# "Waardering <onroerende> zaken")\n\n'
         "```\n*[CODE]: blijft staan\n```\n*[OV]: Openbaar vervoer\n"
@@ -125,6 +126,7 @@ def test_abbreviations_get_a_tip_and_a_list(tmp_path):
     assert "data-tip='Vereniging &quot;&#x27;van&#x27;&quot; Eigenaars'>VvE</abbr>'s" in report
     assert "<code>OV</code>" in report and '<a href="https://x.nl">OV</a>' in report
     assert "OVERAL" in report and report.count("<abbr") == 3
+    assert "Kosten VvE</h2>" in report
     assert "data-tip='Waardering &lt;onroerende&gt; zaken'>WOZ</abbr>" in report
     assert "<dt>OV</dt><dd>Openbaar vervoer</dd>" in publiek.glossary(found)
     assert publiek.glossary({}) == ""

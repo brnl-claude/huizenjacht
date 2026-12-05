@@ -35,6 +35,7 @@ describe('abbreviations', () => {
         { type: 'element', tagName: 'p', children: [{ type: 'text', value: 'Het OV' }] },
         { type: 'element', tagName: 'code', children: [{ type: 'text', value: 'OV' }] },
         { type: 'element', tagName: 'a', children: [{ type: 'text', value: 'OV' }] },
+        { type: 'element', tagName: 'h2', children: [{ type: 'text', value: 'OV' }] },
       ],
     }
     rehypeAbbreviations(new Map([['OV', 'Openbaar vervoer']]))()(tree)
@@ -48,6 +49,7 @@ describe('abbreviations', () => {
       },
     ])
     expect(tree.children[1].children).toEqual([{ type: 'text', value: 'OV' }])
+    expect(tree.children[3].children).toEqual([{ type: 'text', value: 'OV' }])
     expect(tree.children[2].children).toEqual([{ type: 'text', value: 'OV' }])
   })
 })
