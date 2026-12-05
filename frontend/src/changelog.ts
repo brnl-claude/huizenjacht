@@ -26,6 +26,15 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.37.1',
+    date: '2026-12-05',
+    title: 'In onderzoek pas als het onderzoek begint',
+    changes: [
+      'Een nieuw huis staat eerst op "Verstuurd". Zodra Huizen beoordelen het oppakt, wordt dat "In onderzoek": dan komt het rapport eraan.',
+      'Bij zo\'n huis vraagt het Overzicht je niet meer om zelf kenmerken in te vullen: die komen met het rapport.',
+    ],
+  },
+  {
     version: '0.37.0',
     date: '2026-12-04',
     title: 'Rustiger rapport en checklist',

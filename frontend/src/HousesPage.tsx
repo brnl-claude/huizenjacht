@@ -7,11 +7,13 @@ import {
   formatEuro,
   formatNumber,
   place,
+  RESEARCH_BADGES,
+  researchStage,
   SORTS,
   STATUSES,
   type House,
+  type HouseRecord,
   type SortKey,
-  inResearch,
 } from './house'
 import { rememberedView, rememberView, visibleHouses, type Filter } from './houseList'
 import { NewHouseDialog } from './NewHouseDialog'
@@ -189,7 +191,7 @@ function HouseCard({ house }: { house: House }) {
           <Photo house={house} />
           <div className="card-photo-top">
             <StatusBadge status={house.status} />
-            {inResearch(house.record) && <span className="badge tone-purple">In onderzoek</span>}
+            <ResearchBadge record={house.record} />
           </div>
           {house.mine.bezichtiging && (
             <span className="card-when" data-tip="Bezichtiging">
@@ -286,4 +288,11 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
       </div>
     </div>
   )
+}
+
+function ResearchBadge({ record }: { record: HouseRecord }) {
+  const stage = researchStage(record)
+  if (!stage) return null
+  const { label, tone } = RESEARCH_BADGES[stage]
+  return <span className={`badge ${tone}`}>{label}</span>
 }
