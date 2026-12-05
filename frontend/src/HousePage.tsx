@@ -82,7 +82,7 @@ import {
   type Status,
 } from './house'
 import { neighbours, rememberedView } from './houseList'
-import { highlight, parseQuote, quoteOf, quoteQuery, rangeOf, type Quote } from './textLink'
+import { highlight, parseQuote, quoteOf, quoteQuery, rangeOf, rangeText, type Quote } from './textLink'
 import { ListingOverlay, overlayClick } from './ListingOverlay'
 import { DocumentViewer } from './DocumentViewer'
 import { exportPdf } from './pdfExport'
@@ -1578,7 +1578,7 @@ function QuoteBar({
       const root = article.current
       window.clearTimeout(timer)
       if (sel && !sel.isCollapsed && sel.rangeCount && root?.contains(sel.getRangeAt(0).commonAncestorContainer)) {
-        const q = quoteOf(sel.toString())
+        const q = quoteOf(rangeText(sel.getRangeAt(0)))
         if (q) {
           setPicked(q)
           setHeading(headingBefore(root, sel.getRangeAt(0).startContainer))
