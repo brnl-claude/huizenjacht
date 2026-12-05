@@ -71,6 +71,7 @@ import {
   EARLIER,
   INBOX_LABELS,
   inResearch,
+  sentForResearch,
   type InboxItem,
   type CheckEntry,
   type Document,
@@ -580,7 +581,11 @@ function Overview({ house }: { house: House }) {
             ))}
           </dl>
         ) : (
-          <p className="muted">Nog geen kenmerken. Vul ze in via Gegevens.</p>
+          <p className="muted">
+            {sentForResearch(house.record)
+              ? 'Nog geen kenmerken. Die komen met het rapport van Huizen beoordelen.'
+              : 'Nog geen kenmerken. Vul ze in via Gegevens.'}
+          </p>
         )}
       </section>
       {extra.length > 0 && (
@@ -1445,6 +1450,17 @@ function Report({ house, quote }: { house: House; quote: Quote | null }) {
         <p>
           <FlaskConical size={16} aria-hidden="true" /> Huizen beoordelen onderzoekt dit huis. Het rapport verschijnt
           hier zodra het klaar is.
+        </p>
+        <p className="muted small">De voortgang staat bij Documenten.</p>
+      </div>
+    )
+  }
+  if (!body && sentForResearch(house.record)) {
+    return (
+      <div className="panel">
+        <p>
+          <FlaskConical size={16} aria-hidden="true" /> Dit huis is naar Huizen beoordelen gestuurd. Zodra het onderzoek
+          begint, staat het huis op "In onderzoek".
         </p>
         <p className="muted small">De voortgang staat bij Documenten.</p>
       </div>
