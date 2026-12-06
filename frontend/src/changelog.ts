@@ -26,6 +26,16 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.39.0',
+    date: '2026-12-06',
+    title: 'Beheerder weer herkend',
+    changes: [
+      'Een login van vóór de back-ups (of een telefoonlogin die daarmee is goedgekeurd) gold niet als beheerder. Bij Back-up staat nu waarom, met een knop Opnieuw inloggen.',
+      'Opnieuw inloggen haalt je groepen op en geeft ze aan al je logins, ook die op andere apparaten.',
+      'Beheerder kan ook op gebruikersnaam of e-mail (auth.oidc.adminUsers), voor een inlogdienst zonder groepen.',
+    ],
+  },
+  {
     version: '0.38.0',
     date: '2026-12-06',
     title: 'Geen trackers van Funda meer in de app',
