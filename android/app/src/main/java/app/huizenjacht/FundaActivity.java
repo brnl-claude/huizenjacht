@@ -15,6 +15,7 @@ import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -105,9 +106,18 @@ public class FundaActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(mWeb, true);
+        // No cookies for other sites than the page itself: those are mostly tracking cookies.
+        CookieManager.getInstance().setAcceptThirdPartyCookies(mWeb, false);
         mWeb.addJavascriptInterface(new Bridge(), "HuizenjachtFunda");
         mWeb.setWebViewClient(new WebViewClient() {
+            // Funda's trackers (Google Tag, Optimizely, Qualtrics and more) never load: inside
+            // the app they would count as the app's own trackers. See Trackers.
+            @Override
+            public WebResourceResponse shouldInterceptRequest(
+                    WebView view, WebResourceRequest request) {
+                return Trackers.isTracker(request.getUrl()) ? Trackers.empty() : null;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
