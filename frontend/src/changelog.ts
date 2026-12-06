@@ -26,6 +26,18 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.38.0',
+    date: '2026-12-06',
+    title: 'Geen trackers van Funda meer in de app',
+    changes: [
+      'De opgeslagen kopie van een Funda-advertentie laadt niets meer van trackers zoals Google Tag, DoubleClick, Optimizely of Qualtrics, ook bij huizen die al in de app staan.',
+    ],
+    android: [
+      'Funda in de app blokkeert trackers (Google Tag, Adometry, Optimizely, Qualtrics en andere). Die kwamen van Funda zelf, niet van Huizenjacht, maar telden in Advanced Privacy mee als trackers van de app.',
+      'Funda in de app bewaart geen cookies meer van andere sites dan Funda.',
+    ],
+  },
+  {
     version: '0.37.2',
     date: '2026-12-05',
     title: 'Citaat zoals het in het rapport staat, rustiger kopjes',

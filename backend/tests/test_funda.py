@@ -301,3 +301,28 @@ def test_bookmarklet_brings_the_photo_page_along(tmp_path):
         assert "42 foto's" in sent.json()["message"]
         assert client.get(f"/api/houses/{house['id']}").json()["listing"]["photos"] == 42
     assert f"{MEDIA}/200.jpg?options=width=1440" in asked
+
+
+TRACKED = f"""<html><head>
+<link rel="preconnect" href="https://www.googletagmanager.com">
+<link rel="dns-prefetch" href="//cdn.optimizely.com">
+<link rel="stylesheet" href="https://assets.fstatic.nl/app.css"></head>
+<body><noscript><img src="https://ad.doubleclick.net/pixel?x=1" width="1"></noscript>
+<img src="https://siteintercept.qualtrics.com/x.gif"><img src="{IMG}.jpg">
+<a href="https://www.facebook.com/funda">Facebook</a></body></html>"""
+
+
+def test_clean_page_has_no_trackers():
+    page = clean_page(TRACKED, URL)
+    for host in ("googletagmanager", "optimizely", "doubleclick", "qualtrics"):
+        assert host not in page
+    assert "assets.fstatic.nl/app.css" in page and f"{IMG}.jpg" in page
+    assert "facebook.com/funda" in page
+
+
+def test_saved_copy_served_without_trackers(tmp_path):
+    from app.funda import without_trackers
+
+    page = without_trackers(TRACKED)
+    assert "googletagmanager" not in page and "doubleclick" not in page
+    assert f"{IMG}.jpg" in page

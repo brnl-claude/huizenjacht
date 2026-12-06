@@ -91,6 +91,65 @@ def listing_page(url: str) -> str:
     return re.sub(r"(/\d{6,10})/media(?:/[^?#]*)?(?=$|[?#])", r"\1/", url, count=1)
 
 
+# Hosts of trackers that Funda's pages load (Google Tag, DoubleClick/Adometry, Optimizely,
+# Qualtrics and the like). A saved copy never asks them for anything; see strip_trackers.
+TRACKER_DOMAINS = (
+    "googletagmanager.com",
+    "google-analytics.com",
+    "analytics.google.com",
+    "doubleclick.net",
+    "googleadservices.com",
+    "googlesyndication.com",
+    "adometry.com",
+    "dmtry.com",
+    "2mdn.net",
+    "optimizely.com",
+    "optimizelyapis.com",
+    "qualtrics.com",
+    "facebook.net",
+    "facebook.com",
+    "hotjar.com",
+    "clarity.ms",
+    "bat.bing.com",
+    "criteo.com",
+    "criteo.net",
+    "adnxs.com",
+    "scorecardresearch.com",
+    "linkedin.com",
+    "licdn.com",
+    "tiktok.com",
+)
+# Link types that make the browser contact a host before anything uses it.
+RESOURCE_HINTS = {"preconnect", "dns-prefetch", "preload", "prefetch", "modulepreload", "prerender"}
+
+
+def is_tracker(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    return any(host == d or host.endswith("." + d) for d in TRACKER_DOMAINS)
+
+
+def strip_trackers(soup: BeautifulSoup) -> None:
+    """Remove resource hints and anything loaded from a tracker (pixels in <noscript> mostly)."""
+    for tag in soup.find_all("link"):
+        rel = {r.lower() for r in (tag.get("rel") or [])}
+        if rel & RESOURCE_HINTS or is_tracker(tag.get("href", "")):
+            tag.decompose()
+    for tag in soup.find_all(["img", "source", "video", "audio", "track"]):
+        if tag.decomposed:
+            continue
+        urls = [tag.get("src", ""), tag.get("poster", "")]
+        urls += [part.split()[0] for part in tag.get("srcset", "").split(",") if part.strip()]
+        if any(is_tracker(url) for url in urls):
+            tag.decompose()
+
+
+def without_trackers(html: str) -> str:
+    """A saved copy as it is served: also cleans copies saved before strip_trackers existed."""
+    soup = BeautifulSoup(html, "html.parser")
+    strip_trackers(soup)
+    return str(soup)
+
+
 def clean_page(html: str, page_url: str) -> str:
     """The page without scripts, frames or event handlers, with lazy images made visible and
     links opening in a new tab. It is shown in a sandboxed frame, scripts off."""
@@ -111,6 +170,7 @@ def clean_page(html: str, page_url: str) -> str:
             tag["referrerpolicy"] = "no-referrer"
         if tag.name == "a" and tag.get("href", "").lower().startswith("javascript:"):
             del tag["href"]
+    strip_trackers(soup)
     head = soup.head or soup.new_tag("head")
     if not soup.head and soup.html:
         soup.html.insert(0, head)
