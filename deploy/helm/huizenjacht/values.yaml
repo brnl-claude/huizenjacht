@@ -84,9 +84,10 @@ persistence:
   keep: true
 
 # Nightly full backup (the same ZIP as Instellingen → Gegevens en back-up → Alles), kept
-# `keepDays` days. Admins download or restore them in the app. Without their own volume
-# they sit in the data volume under /data/backups: then make persistence.size large enough
-# for the data plus `keepDays` backups.
+# `keepDays` days. Incremental: each file is stored once (by SHA-256) and shared by all
+# nights, so a night only takes room for what is new. Admins download (as one ZIP) or
+# restore them in the app. Without their own volume they sit in the data volume under
+# /data/backups: then make persistence.size large enough for about twice the data.
 backups:
   enabled: true
   # HH:MM in `timezone`.

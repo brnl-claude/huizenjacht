@@ -1,3 +1,6 @@
+import io
+import json
+import zipfile
 from pathlib import Path
 
 from test_api import make_client
@@ -200,17 +203,41 @@ def test_nightly_backups(tmp_path):
             f"/api/houses/{house}/media", files={"file": ("a.jpg", PNG, "image/jpeg")}
         ).json()
         db = client.app.state.db
+        # A full ZIP from before 0.40.0 goes once the first incremental backup is made.
+        backups.mkdir()
+        (backups / "huizenjacht-2026-10-31.zip").write_bytes(b"PK oud")
         for day in range(1, 8):
             write_nightly(db, settings.data_dir, None, backups, date(2026, 11, day), 5)
         # Five days kept: the 3rd up to and including the 7th.
         names = [b["name"] for b in nightly_backups(backups)]
         assert names == [f"huizenjacht-2026-11-0{d}.zip" for d in (7, 6, 5, 4, 3)]
+        gz = sorted(p.name for p in backups.glob("*.json.gz"))
+        assert gz[0] == "huizenjacht-2026-11-03.json.gz"
         assert not list(backups.glob(".*"))
+        assert not list(backups.glob("*.zip"))
+        # The photo is stored once, however many nights have it.
+        objects = [p for p in (backups / "objects").rglob("*") if p.is_file()]
+        assert sum(p.read_bytes() == PNG for p in objects) == 1
+        newest = nightly_backups(backups)[0]
+        assert newest["size"] > len(PNG) and newest["added"] < 2000
+
+        # A new photo is only stored in the night after it came.
+        other = PNG + b"2"
+        client.post(f"/api/houses/{house}/media", files={"file": ("b.jpg", other, "image/jpeg")})
+        write_nightly(db, settings.data_dir, None, backups, date(2026, 11, 8), 5)
+        assert nightly_backups(backups)[0]["added"] >= len(other)
+        write_nightly(db, settings.data_dir, None, backups, date(2026, 11, 9), 5)
+        assert nightly_backups(backups)[0]["added"] < 2000
+        assert sum(1 for p in (backups / "objects").rglob("*") if p.is_file()) == 2
 
         listed = client.get("/api/backups").json()
         assert listed["enabled"] and listed["keepDays"] == 5 and len(listed["backups"]) == 5
         got = client.get("/api/backups/huizenjacht-2026-11-07.zip")
         assert got.status_code == 200 and got.content[:2] == b"PK"
+        with zipfile.ZipFile(io.BytesIO(got.content)) as archive:
+            assert archive.read(f"media/{photo['id']}") == PNG
+            assert json.loads(archive.read("huizenjacht.json"))["houses"][0]["id"] == house
+        assert client.get("/api/backups/huizenjacht-2026-11-01.zip").status_code == 404
         assert client.get("/api/backups/..%2Fdata").status_code == 404
         assert client.get("/api/opslag").json()["categories"]["backups"]["count"] == 5
 
@@ -218,10 +245,19 @@ def test_nightly_backups(tmp_path):
         restored = client.post("/api/backups/huizenjacht-2026-11-07.zip/restore").json()
         assert restored == {"houses": 1, "media": 1}
         assert client.get(f"/api/media/{photo['id']}").content == PNG
+        # Restore from the night with both photos, then from a downloaded nightly ZIP.
+        assert client.post("/api/backups/huizenjacht-2026-11-09.zip/restore").json()["media"] == 2
+        zipped = client.get("/api/backups/huizenjacht-2026-11-07.zip").content
+        again = client.post(
+            "/api/backup/restore/volledig", files={"file": ("n.zip", zipped, "application/zip")}
+        ).json()
+        assert again == {"houses": 1, "media": 1}
+        usage = client.get("/api/opslag").json()["categories"]["backups"]
+        assert 0 < usage["bytes"] < 2 * len(PNG) + 20000
 
     # After a long pause the newest stays, however old.
     prune_nightly(backups, date(2027, 1, 1), 5)
-    assert [b["name"] for b in nightly_backups(backups)] == ["huizenjacht-2026-11-07.zip"]
+    assert [b["name"] for b in nightly_backups(backups)] == ["huizenjacht-2026-11-09.zip"]
 
     zone = ZoneInfo("Europe/Amsterdam")
     assert next_run(datetime(2026, 11, 26, 2, 0, tzinfo=zone), "03:00").hour == 3

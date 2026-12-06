@@ -26,6 +26,16 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.40.0',
+    date: '2026-12-06',
+    title: 'Nachtelijke back-ups veel kleiner',
+    changes: [
+      'Nachtelijke back-ups bewaren elke foto, video en elk document nog maar één keer: een nacht kost alleen ruimte voor wat er die dag nieuw is.',
+      'Downloaden en terugzetten werkt zoals eerst: je krijgt nog steeds één ZIP met alles.',
+      'Bij elke back-up staat hoeveel er die nacht nieuw bij kwam. De oude, volledige back-ups worden opgeruimd zodra de eerste nieuwe er is.',
+    ],
+  },
+  {
     version: '0.39.0',
     date: '2026-12-06',
     title: 'Beheerder weer herkend',

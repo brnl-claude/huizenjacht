@@ -10,12 +10,16 @@ ZIP layout:
 The ZIP is written while it downloads, so a large backup needs no room on the server.
 """
 
+import contextlib
+import gzip
+import hashlib
 import json
 import re
 import shutil
 import time
+import uuid
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
@@ -79,9 +83,8 @@ def disk_usage(
         usage["gegevens"]["bytes"] += _size(path)
     usage["gegevens"]["count"] = db.house_count()
     if backup_dir:
-        for found in nightly_backups(backup_dir):
-            usage["backups"]["bytes"] += found["size"]
-            usage["backups"]["count"] += 1
+        usage["backups"]["bytes"] = nightly_disk_bytes(backup_dir)
+        usage["backups"]["count"] = len(nightly_backups(backup_dir))
     try:
         disk = shutil.disk_usage(data_dir)
         volume = {"total": disk.total, "free": disk.free}
@@ -124,8 +127,10 @@ def _entry(name: str) -> zipfile.ZipInfo:
     return info
 
 
-def full_backup(db: Database, data_dir: Path, reports_dir: Path | None) -> Iterator[bytes]:
-    """The full backup as ZIP, chunk by chunk."""
+def _backup_and_files(
+    db: Database, data_dir: Path, reports_dir: Path | None
+) -> tuple[dict[str, Any], list[tuple[str, Path]]]:
+    """The JSON backup, and each file of the full backup as (name in the ZIP, path)."""
     backup = db.export()
     backup["files"] = db.file_rows()
     house_ids = [h["id"] for h in backup["houses"]]
@@ -142,7 +147,11 @@ def full_backup(db: Database, data_dir: Path, reports_dir: Path | None) -> Itera
             folder = reports_dir / "documenten" / house_id
             for path in _files(folder):
                 files.append((f"documenten/{house_id}/{path.relative_to(folder).as_posix()}", path))
+    return backup, files
 
+
+def _zip(backup: dict[str, Any], files: list[tuple[str, Path]]) -> Iterator[bytes]:
+    """The ZIP of a full backup, chunk by chunk. A file that is gone is left out."""
     pipe = _Pipe()
     with zipfile.ZipFile(pipe, "w") as archive:  # type: ignore[arg-type]
         archive.writestr(_entry(BACKUP_JSON), json.dumps(backup, ensure_ascii=False, indent=1))
@@ -161,48 +170,51 @@ def full_backup(db: Database, data_dir: Path, reports_dir: Path | None) -> Itera
     yield pipe.take()
 
 
-def restore_full(db: Database, data_dir: Path, upload: IO[bytes]) -> dict[str, int]:
-    """Put back a full backup: houses, settings, media and listing copies. Replaces what is
-    there now. Raises ValueError when the file is not a full backup."""
-    try:
-        archive = zipfile.ZipFile(upload)
-    except zipfile.BadZipFile as exc:
-        raise ValueError("dit is geen ZIP-bestand") from exc
-    with archive:
-        try:
-            backup = json.loads(archive.read(BACKUP_JSON))
-        except (KeyError, ValueError) as exc:
-            raise ValueError(f"{BACKUP_JSON} ontbreekt of is kapot") from exc
-        if not isinstance(backup, dict) or backup.get("format") != "huizenjacht-backup":
-            raise ValueError("dit is geen Huizenjacht-back-up")
-        files = backup.get("files")
-        if not isinstance(files, dict):
-            raise ValueError("de lijst met bestanden ontbreekt")
-        media_ids = {r.get("id") for r in files.get("media", []) if isinstance(r, dict)}
+def full_backup(db: Database, data_dir: Path, reports_dir: Path | None) -> Iterator[bytes]:
+    """The full backup as ZIP, chunk by chunk."""
+    return _zip(*_backup_and_files(db, data_dir, reports_dir))
 
-        # New files go next to the old ones first; only once the database took the backup
-        # do they replace them, so a backup that fails halfway changes nothing.
-        staging = data_dir / ".restore"
+
+def _check(backup: Any) -> dict[str, Any]:
+    if not isinstance(backup, dict) or backup.get("format") != "huizenjacht-backup":
+        raise ValueError("dit is geen Huizenjacht-back-up")
+    if not isinstance(backup.get("files"), dict):
+        raise ValueError("de lijst met bestanden ontbreekt")
+    return backup
+
+
+def _restore(
+    db: Database,
+    data_dir: Path,
+    backup: dict[str, Any],
+    files: Iterable[tuple[str, Callable[[], IO[bytes]]]],
+) -> dict[str, int]:
+    """Put back houses, settings, media and listing copies from `backup` and `files`
+    ((name in the ZIP, open it)). Replaces what is there now."""
+    files_rows = backup["files"]
+    media_ids = {r.get("id") for r in files_rows.get("media", []) if isinstance(r, dict)}
+
+    # New files go next to the old ones first; only once the database took the backup
+    # do they replace them, so a backup that fails halfway changes nothing.
+    staging = data_dir / ".restore"
+    shutil.rmtree(staging, ignore_errors=True)
+    (staging / "media").mkdir(parents=True)
+    (staging / "listings").mkdir()
+    try:
+        for name, opener in files:
+            if (m := _MEDIA_NAME.fullmatch(name)) and m.group(1) in media_ids:
+                target = staging / "media" / name.removeprefix("media/")
+            elif m := _LISTING_NAME.fullmatch(name):
+                target = staging / "listings" / m.group(1) / m.group(2)
+                target.parent.mkdir(exist_ok=True)
+            else:
+                continue  # documents, and anything unexpected
+            with opener() as source, target.open("wb") as out:
+                shutil.copyfileobj(source, out, CHUNK)
+        houses = db.restore(backup, files_rows)
+    except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
-        (staging / "media").mkdir(parents=True)
-        (staging / "listings").mkdir()
-        try:
-            for info in archive.infolist():
-                if info.is_dir():
-                    continue
-                if (m := _MEDIA_NAME.fullmatch(info.filename)) and m.group(1) in media_ids:
-                    target = staging / "media" / info.filename.removeprefix("media/")
-                elif m := _LISTING_NAME.fullmatch(info.filename):
-                    target = staging / "listings" / m.group(1) / m.group(2)
-                    target.parent.mkdir(exist_ok=True)
-                else:
-                    continue  # documents, and anything unexpected
-                with archive.open(info) as source, target.open("wb") as out:
-                    shutil.copyfileobj(source, out, CHUNK)
-            houses = db.restore(backup, files)
-        except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
+        raise
     for name in ("media", "listings"):
         old = data_dir / f".restore-old-{name}"
         shutil.rmtree(old, ignore_errors=True)
@@ -214,27 +226,139 @@ def restore_full(db: Database, data_dir: Path, upload: IO[bytes]) -> dict[str, i
     return {"houses": houses, "media": len(media_ids)}
 
 
-# Nightly backups: <backup dir>/huizenjacht-<date>.zip, one per day.
+def restore_full(db: Database, data_dir: Path, upload: IO[bytes]) -> dict[str, int]:
+    """Put back a full backup ZIP. Raises ValueError when the file is not a full backup."""
+    try:
+        archive = zipfile.ZipFile(upload)
+    except zipfile.BadZipFile as exc:
+        raise ValueError("dit is geen ZIP-bestand") from exc
+    with archive:
+        try:
+            backup = json.loads(archive.read(BACKUP_JSON))
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"{BACKUP_JSON} ontbreekt of is kapot") from exc
+        entries = [
+            (info.filename, lambda info=info: archive.open(info))
+            for info in archive.infolist()
+            if not info.is_dir()
+        ]
+        return _restore(db, data_dir, _check(backup), entries)
+
+
+# Nightly backups, incremental: every file is stored once, under its SHA-256, and each
+# night only writes what is new. On disk, in the backup dir:
+#     huizenjacht-<date>.json.gz   the JSON backup plus which file has which content
+#     objects/<ab>/<sha256>        the content of each file, shared by all nights
+# Outside the server each night is still one ZIP (the same as the full backup), made while
+# it downloads. Removing a night removes the contents no other night uses.
+
+MANIFEST = re.compile(r"huizenjacht-(\d{4}-\d{2}-\d{2})\.json\.gz")
+_OLD_ZIP = re.compile(r"\.?huizenjacht-\d{4}-\d{2}-\d{2}\.zip(\.part)?")
+_SHA = re.compile(r"[0-9a-f]{64}")
+
+
+def _manifest_path(backup_dir: Path, name: str) -> Path:
+    day = NIGHTLY.fullmatch(name).group(1)  # type: ignore[union-attr]
+    return backup_dir / f"huizenjacht-{day}.json.gz"
+
+
+def _object(backup_dir: Path, sha: str) -> Path:
+    return backup_dir / "objects" / sha[:2] / sha
+
+
+def _read_manifest(path: Path) -> dict[str, Any]:
+    with gzip.open(path, "rt", encoding="utf-8") as source:
+        manifest = json.load(source)
+    if not isinstance(manifest, dict) or manifest.get("format") != "huizenjacht-nacht":
+        raise ValueError("dit is geen nachtelijke back-up")
+    return manifest
 
 
 def nightly_backups(backup_dir: Path) -> list[dict[str, Any]]:
-    """The nightly backups, newest first."""
+    """The nightly backups, newest first. `size` is the size of its ZIP, `added` what that
+    night stored that was not there yet."""
     if not backup_dir.is_dir():
         return []
     found = []
     for path in backup_dir.iterdir():
-        if NIGHTLY.fullmatch(path.name) and path.is_file():
-            stat = path.stat()
-            found.append(
-                {
-                    "name": path.name,
-                    "size": stat.st_size,
-                    "createdAt": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(
-                        timespec="seconds"
-                    ),
-                }
-            )
+        if not (m := MANIFEST.fullmatch(path.name)) or not path.is_file():
+            continue
+        try:
+            manifest = _read_manifest(path)
+        except (OSError, ValueError, EOFError):
+            continue
+        found.append(
+            {
+                "name": f"huizenjacht-{m.group(1)}.zip",
+                "size": manifest.get("size", 0),
+                "added": manifest.get("added", 0) + path.stat().st_size,
+                "createdAt": manifest.get("createdAt", ""),
+            }
+        )
     return sorted(found, key=lambda f: f["name"], reverse=True)
+
+
+def nightly_disk_bytes(backup_dir: Path) -> int:
+    """What the nightly backups really take on disk."""
+    if not backup_dir.is_dir():
+        return 0
+    total = sum(_size(p) for p in backup_dir.iterdir() if MANIFEST.fullmatch(p.name))
+    objects = backup_dir / "objects"
+    if objects.is_dir():
+        total += sum(_size(p) for p in objects.rglob("*") if p.is_file())
+    return total
+
+
+def nightly_zip(backup_dir: Path, name: str) -> Iterator[bytes]:
+    """A nightly backup as the ZIP of the full backup, chunk by chunk."""
+    manifest = _read_manifest(_manifest_path(backup_dir, name))
+    files = [(f["name"], _object(backup_dir, f["sha256"])) for f in manifest["files"]]
+    return _zip(manifest["backup"], files)
+
+
+def restore_nightly(db: Database, data_dir: Path, backup_dir: Path, name: str) -> dict[str, int]:
+    """Put back a nightly backup. Raises ValueError when it is broken."""
+    try:
+        manifest = _read_manifest(_manifest_path(backup_dir, name))
+    except (OSError, EOFError) as exc:
+        raise ValueError("de back-up is niet te lezen") from exc
+    entries = []
+    for f in manifest["files"]:
+        path = _object(backup_dir, f["sha256"])
+        if (_MEDIA_NAME.fullmatch(f["name"]) or _LISTING_NAME.fullmatch(f["name"])) and (
+            not path.is_file()
+        ):
+            raise ValueError(f"{f['name']} ontbreekt in de back-up")
+        entries.append((f["name"], lambda path=path: path.open("rb")))
+    return _restore(db, data_dir, _check(manifest["backup"]), entries)
+
+
+def _store(backup_dir: Path, path: Path) -> tuple[str, int, int] | None:
+    """Store `path` under its SHA-256. Returns (sha, size, bytes newly written), or None
+    when the file is gone."""
+    tmp = backup_dir / "objects" / f".{uuid.uuid4().hex}.part"
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with path.open("rb") as source, tmp.open("wb") as out:
+            while chunk := source.read(CHUNK):
+                digest.update(chunk)
+                out.write(chunk)
+                size += len(chunk)
+    except FileNotFoundError:
+        tmp.unlink(missing_ok=True)
+        return None
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    sha = digest.hexdigest()
+    target = _object(backup_dir, sha)
+    if target.is_file():
+        tmp.unlink()
+        return sha, size, 0
+    target.parent.mkdir(exist_ok=True)
+    tmp.replace(target)
+    return sha, size, size
 
 
 def write_nightly(
@@ -245,14 +369,57 @@ def write_nightly(
     day: date,
     keep_days: int,
 ) -> Path:
-    """Write the full backup of `day`, then remove those older than `keep_days` days."""
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    target = backup_dir / f"huizenjacht-{day.isoformat()}.zip"
+    """Write the backup of `day`, storing only new file contents, then remove the backups
+    older than `keep_days` days and the contents only they used."""
+    (backup_dir / "objects").mkdir(parents=True, exist_ok=True)
+    backup, files = _backup_and_files(db, data_dir, reports_dir)
+
+    # A file with the same name, size and time as last night has the same content: no need
+    # to read it again.
+    known: dict[str, dict[str, Any]] = {}
+    if previous := nightly_backups(backup_dir):
+        with contextlib.suppress(OSError, ValueError, EOFError):
+            last = _read_manifest(_manifest_path(backup_dir, previous[0]["name"]))
+            known = {f["name"]: f for f in last["files"]}
+
+    entries = []
+    added = 0
+    for name, path in files:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue  # removed since the backup started
+        old = known.get(name)
+        if (
+            old
+            and old["size"] == stat.st_size
+            and old["mtime"] == stat.st_mtime_ns
+            and _object(backup_dir, old["sha256"]).is_file()
+        ):
+            entries.append(old)
+            continue
+        stored = _store(backup_dir, path)
+        if stored is None:
+            continue
+        sha, size, new = stored
+        added += new
+        entries.append({"name": name, "sha256": sha, "size": size, "mtime": stat.st_mtime_ns})
+
+    raw = json.dumps(backup, ensure_ascii=False, indent=1).encode()
+    manifest = {
+        "format": "huizenjacht-nacht",
+        "createdAt": datetime.now(UTC).isoformat(timespec="seconds"),
+        # About the size of its ZIP: the JSON plus every file.
+        "size": len(raw) + sum(e["size"] for e in entries),
+        "added": added,
+        "backup": backup,
+        "files": entries,
+    }
+    target = backup_dir / f"huizenjacht-{day.isoformat()}.json.gz"
     partial = target.with_name(f".{target.name}.part")
     try:
-        with partial.open("wb") as out:
-            for chunk in full_backup(db, data_dir, reports_dir):
-                out.write(chunk)
+        with gzip.open(partial, "wt", encoding="utf-8") as out:
+            json.dump(manifest, out, ensure_ascii=False)
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
@@ -262,11 +429,36 @@ def write_nightly(
 
 def prune_nightly(backup_dir: Path, today: date, keep_days: int) -> None:
     """Keep the backups of the last `keep_days` days (today included). The newest one always
-    stays, also when the server was off for a while."""
+    stays, also when the server was off for a while. Then remove the contents no remaining
+    backup uses, and the full ZIPs of before 0.40.0."""
     oldest = today - timedelta(days=keep_days - 1)
     for found in nightly_backups(backup_dir)[1:]:
         if date.fromisoformat(NIGHTLY.fullmatch(found["name"]).group(1)) < oldest:
-            (backup_dir / found["name"]).unlink(missing_ok=True)
+            _manifest_path(backup_dir, found["name"]).unlink(missing_ok=True)
+
+    used: set[str] = set()
+    for path in backup_dir.iterdir():
+        if MANIFEST.fullmatch(path.name):
+            try:
+                used.update(f["sha256"] for f in _read_manifest(path)["files"])
+            except (OSError, ValueError, EOFError):
+                return  # rather keep too much than lose what a backup needs
+        elif _OLD_ZIP.fullmatch(path.name) and path.is_file():
+            path.unlink(missing_ok=True)
+    objects = backup_dir / "objects"
+    if not objects.is_dir():
+        return
+    for folder in objects.iterdir():
+        if folder.is_file() and folder.name.endswith(".part"):
+            folder.unlink(missing_ok=True)  # left behind by a backup that stopped halfway
+            continue
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            if not (_SHA.fullmatch(path.name) and path.name in used):
+                path.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            folder.rmdir()  # only when empty
 
 
 def next_run(now: datetime, at: str) -> datetime:
