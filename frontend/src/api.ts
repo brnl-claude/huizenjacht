@@ -148,7 +148,16 @@ export type Me = {
   mode: 'none' | 'oidc'
   // May make, download and restore backups (OIDC group HJ_ADMIN_GROUPS; everyone without login).
   admin: boolean
-  user: { subject: string; name: string | null; email: string | null } | null
+  // groups null: not known, a login from before backups were limited to admins.
+  user: {
+    subject: string
+    name: string | null
+    email: string | null
+    username?: string | null
+    groups?: string[] | null
+  } | null
+  // Only when logged in and not an admin: the groups that may manage backups.
+  adminGroups?: string[]
 }
 
 /** A public read-only link to one house (/gedeeld/<token>), for someone without an account. */

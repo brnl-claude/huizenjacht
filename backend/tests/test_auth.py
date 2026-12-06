@@ -244,6 +244,32 @@ def test_only_admins_manage_backups(tmp_path):
         assert client.get("/api/backup/volledig").status_code == 200
 
 
+def test_old_login_without_groups_is_not_admin_until_login_again(tmp_path):
+    client, provider = make(tmp_path)
+    with client:
+        provider.log_in(client, "bram", ["admins"])
+        # A login from before 0.23.0: the groups column was empty.
+        db = client.app.state.db
+        db._conn.execute("UPDATE sessions SET groups = NULL")
+        db._conn.commit()
+        me = client.get("/api/auth/me").json()
+        assert me["admin"] is False and me["user"]["groups"] is None
+        assert me["adminGroups"] == ["admins"]
+        other = TestClient(client.app, cookies=dict(client.cookies))
+        # Logging in again refreshes every login of this person, the old one included.
+        provider.log_in(client, "bram", ["admins"])
+        assert client.get("/api/auth/me").json()["admin"] is True
+        assert other.get("/api/auth/me").json()["admin"] is True
+
+
+def test_admin_by_user_name(tmp_path):
+    client, provider = make(tmp_path, admin_users=("bram",))
+    with client:
+        provider.log_in(client, "bram", [])
+        assert client.get("/api/auth/me").json()["admin"] is True
+        assert client.get("/api/backup").status_code == 200
+
+
 def test_public_link_works_without_login(tmp_path):
     client, provider = make(tmp_path)
     with client:

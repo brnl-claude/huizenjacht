@@ -73,6 +73,9 @@ def is_admin(user: dict[str, Any] | None, settings: Settings) -> bool:
         return True
     if user is None:
         return False
+    names = {user.get("username"), user.get("email")} - {None, ""}
+    if any(u in names for u in settings.admin_users):
+        return True
     return any(g in settings.admin_groups for g in user.get("groups") or [])
 
 
@@ -144,7 +147,8 @@ def install(app: FastAPI, settings: Settings, db: Any, transport: Any = None) ->
                 "name": user.get("name"),
                 "email": user.get("email"),
                 # A phone login (pairing) gets the groups of the login that approved it.
-                "groups": user.get("groups") or [],
+                "groups": user.get("groups"),
+                "username": user.get("username"),
             },
             settings.session_days,
             device=device,
@@ -210,7 +214,13 @@ def install(app: FastAPI, settings: Settings, db: Any, transport: Any = None) ->
         if settings.auth_mode != "oidc":
             return {"mode": "none", "user": None, "admin": True}
         user = current_user(request)
-        return {"mode": "oidc", "user": user, "admin": is_admin(user, settings)}
+        admin = is_admin(user, settings)
+        answer: dict[str, Any] = {"mode": "oidc", "user": user, "admin": admin}
+        if user is not None and not admin:
+            # So the app can say why: the groups this login has (None: not known, an old
+            # login) and the ones that may manage backups.
+            answer["adminGroups"] = list(settings.admin_groups)
+        return answer
 
     @router.get("/login")
     def login(request: Request, next: str | None = None) -> Response:
@@ -300,6 +310,10 @@ def install(app: FastAPI, settings: Settings, db: Any, transport: Any = None) ->
                 identity.email,
             )
             return error_page("denied", 403)
+        log.info("Login %s (%s), groups: %s", identity.username, identity.email, identity.groups)
+        database().refresh_logins(
+            f"{identity.issuer}|{identity.subject}", identity.groups, identity.username
+        )
         response = RedirectResponse(attempt.next, status_code=303)
         start_session(
             response,
@@ -308,6 +322,7 @@ def install(app: FastAPI, settings: Settings, db: Any, transport: Any = None) ->
                 "name": identity.name,
                 "email": identity.email,
                 "groups": identity.groups,
+                "username": identity.username,
             },
             pairing.device_name(request.headers.get("user-agent", "")),
             via="oidc",

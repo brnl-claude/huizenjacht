@@ -30,6 +30,9 @@ auth:
     allowedUsers: ""
     # Only these groups may make, download and restore backups (comma separated).
     adminGroups: admins
+    # Or these user names (preferred_username) or e-mail addresses (comma separated), for
+    # a provider that sends no groups.
+    adminUsers: ""
     # Extra CA certificates (PEM) when the provider uses a private CA.
     caPem: ""
   # The https address people open the app on, such as https://huizen.example.com. Required
