@@ -37,6 +37,9 @@ class Settings:
     allowed_users: tuple[str, ...] = ()
     # With OIDC only these groups may make, download and restore backups.
     admin_groups: tuple[str, ...] = ("admins",)
+    # And these user names (preferred_username) or e-mail addresses, for a provider that
+    # sends no groups.
+    admin_users: tuple[str, ...] = ()
     # The https address people open the app on. The login redirect goes there.
     public_url: str = ""
     session_days: int = 30
@@ -89,6 +92,7 @@ def load_settings() -> Settings:
         allowed_groups=_split(os.environ.get("HJ_ALLOWED_GROUPS", "")),
         allowed_users=_split(os.environ.get("HJ_ALLOWED_USERS", "")),
         admin_groups=_split(os.environ.get("HJ_ADMIN_GROUPS", "admins")),
+        admin_users=_split(os.environ.get("HJ_ADMIN_USERS", "")),
         public_url=os.environ.get("HJ_PUBLIC_URL", "").rstrip("/"),
         session_days=int(os.environ.get("HJ_SESSION_DAYS", "30")),
         backup_dir=Path(os.environ.get("HJ_BACKUP_DIR", "").strip() or data_dir / "backups"),

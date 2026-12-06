@@ -10,6 +10,7 @@ import {
   Download,
   FileUp,
   Info,
+  LogIn,
   LogOut,
   UserRound,
   ListChecks,
@@ -96,7 +97,7 @@ export function SettingsPage({ section, health }: { section: string | null; heal
       {shown.id === 'checklist' && <ChecklistEditor />}
       {shown.id === 'rapporten' && <Reports />}
       {shown.id === 'bladwijzer' && <BookmarkletPanel />}
-      {shown.id === 'gegevens' && <Data admin={me?.admin ?? false} loaded={me != null} />}
+      {shown.id === 'gegevens' && <Data me={me} />}
       {shown.id === 'account' && me && <Account me={me} />}
       {shown.id === 'account' && me && <Devices />}
       {shown.id === 'over' && <About health={health} />}
@@ -622,7 +623,41 @@ function Nightly() {
   )
 }
 
-function Data({ admin, loaded }: { admin: boolean; loaded: boolean }) {
+/** Why this login may not manage backups, and a way to fetch the groups again. */
+function NotAdmin({ me }: { me: Me }) {
+  const groups = me.user?.groups
+  const wanted = me.adminGroups ?? []
+  return (
+    <>
+      {groups == null ? (
+        <p className="small">
+          Deze login is van voordat back-ups alleen voor beheerders werden, dus de app weet niet in welke groepen je zit.
+          Log opnieuw in, dan haalt de app je groepen op bij je inlogdienst.
+        </p>
+      ) : (
+        <p className="small">
+          Je inlogdienst zegt dat je in {groups.length ? <b>{groups.join(', ')}</b> : 'geen enkele groep'} zit. Beheerders
+          zitten in <b>{wanted.join(', ') || '(geen groep ingesteld)'}</b>. Zet jezelf in die groep, of zet in de Helm-chart{' '}
+          <code>auth.oidc.adminGroups</code> op je groep of <code>auth.oidc.adminUsers</code> op je gebruikersnaam
+          {me.user?.username ? ` (${me.user.username})` : ''}. Log daarna opnieuw in.
+        </p>
+      )}
+      <button
+        className="btn btn-ghost"
+        onClick={async () => {
+          await api.logout().catch(() => undefined)
+          location.assign(`/api/auth/login?next=${encodeURIComponent('/#/instellingen/gegevens')}`)
+        }}
+      >
+        <LogIn size={16} /> Opnieuw inloggen
+      </button>
+    </>
+  )
+}
+
+function Data({ me }: { me: Me | null }) {
+  const admin = me?.admin ?? false
+  const loaded = me != null
   const { refresh, notify } = useStore()
   const input = useRef<HTMLInputElement>(null)
   const [withFiles, setWithFiles] = useState(true)
@@ -640,6 +675,7 @@ function Data({ admin, loaded }: { admin: boolean; loaded: boolean }) {
         <section className="panel">
           <h2>Back-up</h2>
           <p className="muted small">Back-ups maken en terugzetten kan alleen een beheerder.</p>
+          {me?.mode === 'oidc' && me.user && <NotAdmin me={me} />}
         </section>
       </>
     )

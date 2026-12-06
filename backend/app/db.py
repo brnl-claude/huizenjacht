@@ -172,7 +172,8 @@ class Database:
             # Added in 0.21.0: which device a login is on, and how it logged in.
             columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(sessions)")}
             # groups: the provider's groups at login (JSON list), for who may manage backups.
-            for column in ("device", "via", "groups"):
+            # username: preferred_username at login, for HJ_ADMIN_USERS (0.39.0).
+            for column in ("device", "via", "groups", "username"):
                 if column not in columns:
                     self._conn.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
             self._conn.commit()
@@ -793,7 +794,7 @@ class Database:
             self._conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now(),))
             self._conn.execute(
                 "INSERT INTO sessions (token_hash, subject, name, email, created_at, expires_at,"
-                " device, via, groups) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " device, via, groups, username) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     token_hash,
                     user["subject"],
@@ -803,7 +804,11 @@ class Database:
                     (stamp + timedelta(days=days)).isoformat(timespec="seconds"),
                     device,
                     via,
-                    json.dumps([str(g) for g in user.get("groups") or []]),
+                    # None: not known (a login from before 0.23.0, or a phone login it approved).
+                    None
+                    if user.get("groups") is None
+                    else json.dumps([str(g) for g in user["groups"]]),
+                    user.get("username"),
                 ),
             )
             self._conn.commit()
@@ -812,7 +817,7 @@ class Database:
     def find_session(self, token_hash: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._conn.execute(
-                "SELECT subject, name, email, expires_at, groups FROM sessions"
+                "SELECT subject, name, email, expires_at, groups, username FROM sessions"
                 " WHERE token_hash = ?",
                 (token_hash,),
             ).fetchone()
@@ -822,8 +827,19 @@ class Database:
             "subject": row["subject"],
             "name": row["name"],
             "email": row["email"],
-            "groups": json.loads(row["groups"] or "[]"),
+            "username": row["username"],
+            "groups": None if row["groups"] is None else json.loads(row["groups"]),
         }
+
+    def refresh_logins(self, subject: str, groups: list[str], username: str | None) -> None:
+        """A new login brings the provider's current groups: give them to all logins of this
+        person, so a phone login approved earlier gets them too."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE sessions SET groups = ?, username = ? WHERE subject = ?",
+                (json.dumps([str(g) for g in groups]), username, subject),
+            )
+            self._conn.commit()
 
     def list_sessions(self, subject: str) -> list[dict[str, Any]]:
         """Someone's logins that have not ended, newest first. `id` is a short part of the

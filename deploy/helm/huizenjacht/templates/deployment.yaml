@@ -118,6 +118,8 @@ spec:
               value: {{ .Values.auth.oidc.allowedUsers | quote }}
             - name: HJ_ADMIN_GROUPS
               value: {{ .Values.auth.oidc.adminGroups | quote }}
+            - name: HJ_ADMIN_USERS
+              value: {{ .Values.auth.oidc.adminUsers | quote }}
             - name: HJ_SESSION_DAYS
               value: {{ .Values.auth.sessionDays | quote }}
             {{- with .Values.auth.oidc.caPem }}
