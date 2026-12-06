@@ -51,6 +51,7 @@ from .funda import (
     photo_files,
     remote_photos,
     save_page,
+    without_trackers,
 )
 from .funda import listing_address as funda_address
 from .funda import (
@@ -1394,9 +1395,10 @@ def create_app(
         page = listing_folder(house_id) / "page.html"
         if not page.is_file():
             raise HTTPException(404, "Er is nog geen kopie van de advertentie.")
-        # Shown in a frame: no scripts, no access to this app, links open in a new tab.
+        # Shown in a frame: no scripts, no trackers, no access to this app, links open in a
+        # new tab.
         return Response(
-            page.read_text(encoding="utf-8"),
+            without_trackers(page.read_text(encoding="utf-8")),
             media_type="text/html",
             headers={
                 "Content-Security-Policy": (
