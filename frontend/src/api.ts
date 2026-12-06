@@ -141,7 +141,8 @@ export type NightlyBackups = {
   enabled: boolean
   time: string
   keepDays: number
-  backups: { name: string; size: number; createdAt: string }[]
+  // size: the ZIP when downloaded; added: what that night stored on the server.
+  backups: { name: string; size: number; added: number; createdAt: string }[]
 }
 
 export type Me = {

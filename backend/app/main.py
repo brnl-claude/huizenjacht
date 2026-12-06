@@ -37,7 +37,9 @@ from .backup import (
     full_backup,
     next_run,
     nightly_backups,
+    nightly_zip,
     restore_full,
+    restore_nightly,
     write_nightly,
 )
 from .config import Settings, load_settings
@@ -1589,30 +1591,31 @@ def create_app(
             "backups": nightly_backups(settings.backup_dir) if on and settings.backup_dir else [],
         }
 
-    def nightly_path(name: str) -> Path:
+    def nightly_name(name: str) -> Path:
+        """The backup dir, when `name` is a nightly backup that is there."""
         if not settings.backup_dir or not NIGHTLY.fullmatch(name):
             raise HTTPException(404, "Deze back-up is er niet.")
-        path = settings.backup_dir / name
-        if not path.is_file():
+        if not any(b["name"] == name for b in nightly_backups(settings.backup_dir)):
             raise HTTPException(404, "Deze back-up is er niet (meer).")
-        return path
+        return settings.backup_dir
 
     @app.get("/api/backups/{name}", dependencies=[Depends(require_admin)])
-    def nightly_download(name: str) -> FileResponse:
-        return FileResponse(
-            nightly_path(name),
+    def nightly_download(name: str) -> StreamingResponse:
+        return StreamingResponse(
+            nightly_zip(nightly_name(name), name),
             media_type="application/zip",
-            filename=name,
-            headers={"Cache-Control": "no-store"},
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}"',
+                "Cache-Control": "no-store",
+            },
         )
 
     @app.post("/api/backups/{name}/restore", dependencies=[Depends(require_admin)])
     def nightly_restore(name: str) -> dict[str, Any]:
-        with nightly_path(name).open("rb") as file:
-            try:
-                result = restore_full(db(), settings.data_dir, file)
-            except ValueError as exc:
-                raise HTTPException(400, f"Deze back-up kan niet worden teruggezet: {exc}") from exc
+        try:
+            result = restore_nightly(db(), settings.data_dir, nightly_name(name), name)
+        except ValueError as exc:
+            raise HTTPException(400, f"Deze back-up kan niet worden teruggezet: {exc}") from exc
         claim_old_answers(db())
         return result
 

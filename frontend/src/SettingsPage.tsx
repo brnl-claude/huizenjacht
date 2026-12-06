@@ -577,7 +577,8 @@ function Nightly() {
         <>
           <p className="muted small">
             Elke nacht om {data.time} maakt de server een volledige back-up. Die blijft {data.keepDays} dagen
-            bewaard.
+            bewaard. Wat al in een eerdere back-up zit, staat maar één keer op de server: een nacht kost alleen
+            ruimte voor wat er nieuw is.
           </p>
           {data.backups.length === 0 ? (
             <p className="muted small">Er is nog geen back-up gemaakt.</p>
@@ -587,7 +588,10 @@ function Nightly() {
                 <li key={b.name}>
                   <span className="nightly-name">
                     {formatNightlyDate(b.name)}
-                    <span className="muted small"> · {formatBytes(b.size)}</span>
+                    <span className="muted small">
+                      {' '}
+                      · {formatBytes(b.size)} · nieuw {formatBytes(b.added)}
+                    </span>
                   </span>
                   <span className="nightly-actions">
                     <a className="btn btn-ghost btn-small" href={`/api/backups/${encodeURIComponent(b.name)}`} download>
