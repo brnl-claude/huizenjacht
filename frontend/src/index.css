@@ -1123,16 +1123,19 @@ pre {
 .tabs {
   display: flex;
   gap: 4px;
-  border-bottom: 2px solid var(--border);
+  box-shadow: inset 0 -2px 0 var(--border);
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 .tabs a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  margin-bottom: -2px;
   border-bottom: 3px solid transparent;
   color: var(--muted);
   font-weight: 650;
