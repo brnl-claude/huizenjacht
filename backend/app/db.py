@@ -201,7 +201,11 @@ class Database:
             self.on_change(house_id, removed)
 
     def close(self) -> None:
-        self._conn.close()
+        # Under the lock: a background thread (the inbox worker) can still be halfway a
+        # query when the app stops, and closing the connection under it crashes Python
+        # (segfault in CI after 0.41.0). Afterwards a query raises ProgrammingError instead.
+        with self._lock:
+            self._conn.close()
 
     # Houses
 
