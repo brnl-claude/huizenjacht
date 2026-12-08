@@ -4133,3 +4133,27 @@ a[aria-label],
   border-radius: 8px;
   background: var(--ok-soft);
 }
+
+/* Instellingen → Prullenbak (0.41.0) */
+.trash-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+.trash-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.trash-empty {
+  margin: 0.75rem 0 0;
+  color: var(--muted, inherit);
+}
+.trash li {
+  flex-wrap: wrap;
+}
+.trash li > span:first-child {
+  flex: 1 1 16rem;
+}

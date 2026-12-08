@@ -213,8 +213,10 @@ class ImportState:
 
 def import_folder(db: Database, folder: Path) -> dict[str, Any]:
     result: dict[str, Any] = {"created": 0, "updated": 0, "unchanged": 0, "errors": []}
+    present: set[str] = set()
     for path in find_reports(folder):
         rel = str(path.relative_to(folder))
+        present.add(rel)
         try:
             content = path.read_bytes()
             house_id, fields, body = parse_report(rel, content)
@@ -229,6 +231,8 @@ def import_folder(db: Database, folder: Path) -> dict[str, Any]:
             result[outcome] += 1
         except Exception as exc:  # one bad report must not stop the rest
             result["errors"].append({"file": rel, "error": str(exc)})
+    # A house removed for good is remembered only while its report is there.
+    db.forget_purged(present)
     return result
 
 
@@ -374,7 +378,8 @@ def create_app(
         if house_id is None:
             events.publish({"type": "houses", "from": client_id.get()})
         else:
-            kind = "removed" if removed else "house"
+            # A house in the trash is gone for the open pages, also when its report changes.
+            kind = "removed" if removed or app.state.db.trashed(house_id) else "house"
             events.publish({"type": kind, "id": house_id, "from": client_id.get()})
 
     def claim_old_answers(database: Database) -> None:
@@ -514,12 +519,42 @@ def create_app(
 
     @app.delete("/api/houses/{house_id}", status_code=204)
     def delete_house(house_id: str) -> Response:
-        files = db().house_media_ids(house_id)
-        if not db().delete_house(house_id):
+        """Put the house in the trash (0.41.0); removing it for good is in the trash."""
+        if not db().trash_house(house_id):
             raise HTTPException(404, "Dit huis bestaat niet (meer).")
+        return Response(status_code=204)
+
+    # The trash. The reports repository is never changed from here: a house from a report
+    # stays known after removing it for good, so the next sync does not bring it back.
+
+    @app.get("/api/prullenbak")
+    def trash() -> list[dict[str, Any]]:
+        return sorted(db().list_houses("trash"), key=lambda h: h["deletedAt"], reverse=True)
+
+    @app.post("/api/houses/{house_id}/terugzetten")
+    def restore_house(house_id: str) -> dict[str, Any]:
+        if not db().restore_house(house_id):
+            raise HTTPException(404, "Dit huis staat niet in de prullenbak.")
+        return house_or_404(house_id)
+
+    def purge(house_id: str) -> bool:
+        files = db().purge_house(house_id)
+        if files is None:
+            return False
         remove_media_files(files)
         drop_public_link(house_id)
+        shutil.rmtree(listing_folder(house_id), ignore_errors=True)
+        return True
+
+    @app.delete("/api/prullenbak/{house_id}", status_code=204)
+    def purge_house(house_id: str) -> Response:
+        if not purge(house_id):
+            raise HTTPException(404, "Dit huis staat niet in de prullenbak.")
         return Response(status_code=204)
+
+    @app.delete("/api/prullenbak")
+    def empty_trash() -> dict[str, int]:
+        return {"removed": sum(purge(h["id"]) for h in db().list_houses("trash"))}
 
     # Photos, videos and voice memos
 
@@ -852,11 +887,14 @@ def create_app(
         house = next(
             (
                 h
-                for h in db().list_houses()
+                for h in db().list_houses("everything")
                 if listing_key(str(h["mine"].get("url") or h["report"].get("url") or "")) == key
             ),
             None,
         )
+        if house is not None and db().restore_house(house["id"]):
+            # Saving its listing again brings a house back from the trash.
+            log.info("House %s back from the trash by the bookmarklet", house["id"])
         if house is None and github:
             async with listing_lock:
                 return await asyncio.to_thread(
@@ -974,6 +1012,9 @@ def create_app(
     def sync_inbox(check: bool) -> dict[str, int]:
         sent = 0
         for item in db().inbox_items("wachtrij"):
+            if db().trashed(item["house"]):
+                # Waits until the house comes back from the trash, or goes with it.
+                continue
             send_item(item)
             sent += 1
         checked = 0
@@ -1103,7 +1144,7 @@ def create_app(
 
     def same_address(base: str) -> str | None:
         """The house at this address (as an id: straat-nummer-plaats), if there is one."""
-        for house in db().list_houses():
+        for house in db().list_houses("everything"):
             fields = {**house["report"], **house["mine"]}
             own = " ".join(
                 str(fields.get(k) or "").strip(" \"'") for k in ("adres", "plaats") if fields.get(k)
@@ -1125,6 +1166,7 @@ def create_app(
         base = slugify(" ".join(filter(None, [address["adres"], address["plaats"]])))
         same = same_address(base)
         if same:
+            db().restore_house(same)
             # The same address under another Funda link (a relisting, or a report without
             # the link): keep the page with that house instead of making a second one.
             failed = fetch_one(same, url, html, photos_html)
@@ -1675,6 +1717,8 @@ def create_app(
     def shared_house(token: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
         link = public_links().get(token) if 20 <= len(token) <= 64 else None
         house = db().get_house(str(link.get("house"))) if link else None
+        if house and house.get("deletedAt"):
+            return None
         return (house, link) if house and link else None
 
     def shared_photo_count(house_id: str) -> int:

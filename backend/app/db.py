@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS houses (
     report_body TEXT NOT NULL DEFAULT '',
     mine TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,                 -- in the trash since (0.41.0)
+    purged INTEGER NOT NULL DEFAULT 0 -- removed for good, but its report is still there
 );
 CREATE TABLE IF NOT EXISTS listings (
     house_id TEXT PRIMARY KEY,       -- the page behind the house's link (Funda)
@@ -176,6 +178,16 @@ class Database:
             for column in ("device", "via", "groups", "username"):
                 if column not in columns:
                     self._conn.execute(f"ALTER TABLE sessions ADD COLUMN {column} TEXT")
+            # Added in 0.41.0: the trash. A house removed for good whose report is still in
+            # the reports folder stays as a row with purged = 1, so the next scan does not
+            # bring it back.
+            columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(houses)")}
+            if "deleted_at" not in columns:
+                self._conn.execute("ALTER TABLE houses ADD COLUMN deleted_at TEXT")
+            if "purged" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE houses ADD COLUMN purged INTEGER NOT NULL DEFAULT 0"
+                )
             self._conn.commit()
             # A failed fetch used to replace the status of a good copy; the copy is what counts.
             self._conn.execute(
@@ -208,6 +220,7 @@ class Database:
             "mine": json.loads(row["mine"]),
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
+            "deletedAt": row["deleted_at"],
             "listing": None
             if row["l_status"] is None
             else {
@@ -222,9 +235,17 @@ class Database:
             "inbox": inbox or [],
         }
 
-    def list_houses(self) -> list[dict[str, Any]]:
+    def list_houses(self, which: str = "active") -> list[dict[str, Any]]:
+        """The houses in use (active), those in the trash, or all but the ones removed for good
+        (known); everything also lists those, for matching a Funda link to a known house."""
+        where = {
+            "active": " WHERE h.purged = 0 AND h.deleted_at IS NULL",
+            "trash": " WHERE h.purged = 0 AND h.deleted_at IS NOT NULL",
+            "known": " WHERE h.purged = 0",
+            "everything": "",
+        }[which]
         with self._lock:
-            rows = self._conn.execute(_SELECT + " ORDER BY h.created_at").fetchall()
+            rows = self._conn.execute(_SELECT + where + " ORDER BY h.created_at").fetchall()
             media: dict[str, list[dict[str, Any]]] = {}
             for m in self._conn.execute(
                 "SELECT * FROM media WHERE house_id IS NOT NULL ORDER BY created_at, rowid"
@@ -237,7 +258,9 @@ class Database:
 
     def get_house(self, house_id: str) -> dict[str, Any] | None:
         with self._lock:
-            row = self._conn.execute(_SELECT + " WHERE h.id = ?", (house_id,)).fetchone()
+            row = self._conn.execute(
+                _SELECT + " WHERE h.id = ? AND h.purged = 0", (house_id,)
+            ).fetchone()
             media = [
                 self._media(m)
                 for m in self._conn.execute(
@@ -405,6 +428,85 @@ class Database:
         if changed:
             self._changed(None)
         return changed
+
+    def trash_house(self, house_id: str) -> bool:
+        """Put a house in the trash: out of sight, but with everything kept."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE houses SET deleted_at = ? WHERE id = ? AND purged = 0"
+                " AND deleted_at IS NULL",
+                (now(), house_id),
+            )
+            self._conn.commit()
+        if cur.rowcount:
+            self._changed(house_id, True)
+        return cur.rowcount > 0
+
+    def restore_house(self, house_id: str) -> bool:
+        """Take a house out of the trash (or back after removing it for good, when its report
+        kept it known)."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE houses SET deleted_at = NULL, purged = 0 WHERE id = ?"
+                " AND (deleted_at IS NOT NULL OR purged = 1)",
+                (house_id,),
+            )
+            self._conn.commit()
+        if cur.rowcount:
+            self._changed(house_id)
+        return cur.rowcount > 0
+
+    def trashed(self, house_id: str) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT deleted_at, purged FROM houses WHERE id = ?", (house_id,)
+            ).fetchone()
+        return bool(row and (row["deleted_at"] or row["purged"]))
+
+    def purge_house(self, house_id: str) -> list[str] | None:
+        """Remove a house in the trash for good. Returns the ids of its media files (to delete
+        them), or None when it is not in the trash.
+
+        The reports repository is never touched. A house that came from it (or that was sent
+        to it) keeps an empty row with purged = 1, so the next scan does not bring it back."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT source FROM houses WHERE id = ? AND purged = 0 AND deleted_at IS NOT NULL",
+                (house_id,),
+            ).fetchone()
+            if not row:
+                return None
+            sent = self._conn.execute(
+                "SELECT 1 FROM inbox WHERE house_id = ? AND status != 'wachtrij'", (house_id,)
+            ).fetchone()
+            files = [
+                r["id"]
+                for r in self._conn.execute("SELECT id FROM media WHERE house_id = ?", (house_id,))
+            ]
+            if row["source"] == "report-dir" or sent:
+                self._conn.execute(
+                    "UPDATE houses SET purged = 1, mine = '{}' WHERE id = ?", (house_id,)
+                )
+            else:
+                self._conn.execute("DELETE FROM houses WHERE id = ?", (house_id,))
+            self._conn.execute("DELETE FROM listings WHERE house_id = ?", (house_id,))
+            self._conn.execute("DELETE FROM media WHERE house_id = ?", (house_id,))
+            self._conn.execute("DELETE FROM inbox WHERE house_id = ?", (house_id,))
+            self._conn.commit()
+        self._changed(house_id, True)
+        return files
+
+    def forget_purged(self, present: set[str]) -> int:
+        """Drop the rows of houses removed for good whose report is no longer there."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, source_path FROM houses WHERE purged = 1 AND source = 'report-dir'"
+            ).fetchall()
+            gone = [r["id"] for r in rows if r["source_path"] not in present]
+            for house_id in gone:
+                self._conn.execute("DELETE FROM houses WHERE id = ?", (house_id,))
+            self._conn.commit()
+        return len(gone)
 
     def delete_house(self, house_id: str) -> bool:
         with self._lock:
@@ -720,6 +822,7 @@ class Database:
                 "SELECT h.id, h.report, h.mine, l.url AS l_url, l.status AS l_status,"
                 " l.fetched_at AS l_fetched FROM houses h"
                 " LEFT JOIN listings l ON l.house_id = h.id"
+                " WHERE h.purged = 0 AND h.deleted_at IS NULL"
             ).fetchall()
         due = []
         stamp = datetime.now(UTC)
@@ -911,7 +1014,7 @@ class Database:
 
     def house_count(self) -> int:
         with self._lock:
-            return self._conn.execute("SELECT COUNT(*) FROM houses").fetchone()[0]
+            return self._conn.execute("SELECT COUNT(*) FROM houses WHERE purged = 0").fetchone()[0]
 
     def media_sizes(self) -> list[tuple[str, str]]:
         """(id, kind) of every media file, for the disk usage."""
@@ -957,8 +1060,8 @@ class Database:
             for h in houses:
                 self._conn.execute(
                     "INSERT INTO houses (id, source, source_path, source_hash, report,"
-                    " report_body, mine, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " report_body, mine, created_at, updated_at, deleted_at, purged)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         h["id"],
                         h["source"],
@@ -969,6 +1072,8 @@ class Database:
                         json.dumps(h.get("mine", {})),
                         h["created_at"],
                         h["updated_at"],
+                        h.get("deleted_at"),
+                        1 if h.get("purged") else 0,
                     ),
                 )
             for key, value in settings.items():

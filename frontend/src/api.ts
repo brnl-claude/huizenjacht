@@ -222,8 +222,15 @@ export const api = {
     request<void>(`/api/houses/${encodeURIComponent(id)}/publiek`, { method: 'DELETE' }),
   bookmarklet: () => request<{ token: string }>('/api/bookmarklet'),
   bookmarkletRotate: () => request<{ token: string }>('/api/bookmarklet/rotate', { method: 'POST' }),
+  /** Puts the house in the trash. */
   deleteHouse: (id: string) =>
     request<void>(`/api/houses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  trash: () => request<HouseRecord[]>('/api/prullenbak'),
+  restoreHouse: (id: string) =>
+    request<HouseRecord>(`/api/houses/${encodeURIComponent(id)}/terugzetten`, { method: 'POST' }),
+  purgeHouse: (id: string) =>
+    request<void>(`/api/prullenbak/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  emptyTrash: () => request<{ removed: number }>('/api/prullenbak', { method: 'DELETE' }),
   importStatus: () => request<ImportStatus>('/api/import'),
   importScan: () => request<ImportResult>('/api/import/scan', { method: 'POST' }),
   importUpload: (files: File[]) => {

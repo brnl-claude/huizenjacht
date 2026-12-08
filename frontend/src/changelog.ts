@@ -26,6 +26,18 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.41.0',
+    date: '2026-12-08',
+    title: 'Prullenbak voor verwijderde huizen',
+    changes: [
+      'Huis verwijderen zet het huis nu eerst in de prullenbak, met notities, checklist, foto\'s en memo\'s erbij.',
+      'Onder Instellingen → Prullenbak zet je een huis terug of verwijder je het definitief; ook de hele prullenbak legen kan.',
+      'Een huis uit de rapporten-repo blijft in de prullenbak staan bij de synchronisatie en komt na definitief verwijderen niet meer terug. Het rapport zelf blijft altijd in de repo.',
+      'Een gedeelde link van een huis in de prullenbak werkt niet meer, tot je het terugzet.',
+      'Sla je met de bladwijzer of de Android-app een huis op dat in de prullenbak staat, dan komt het terug.',
+    ],
+  },
+  {
     version: '0.40.3',
     date: '2026-12-08',
     title: 'Tabbalk scrolt niet meer',
