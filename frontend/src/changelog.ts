@@ -26,6 +26,14 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.40.1',
+    date: '2026-12-08',
+    title: 'Labels in het rapport zonder hoofdletters',
+    changes: [
+      'Labels zoals Pluspunten en Minpunten in het rapport staan niet meer in hoofdletters, dat leest rustiger.',
+    ],
+  },
+  {
     version: '0.40.0',
     date: '2026-12-06',
     title: 'Nachtelijke back-ups veel kleiner',
