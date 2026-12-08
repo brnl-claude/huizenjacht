@@ -26,6 +26,12 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.41.1',
+    date: '2026-12-08',
+    title: 'Netjes afsluiten van de server',
+    changes: ['De server sluit de database pas als een lopende opdracht op de achtergrond klaar is, zodat hij bij stoppen niet meer kan crashen.'],
+  },
+  {
     version: '0.41.0',
     date: '2026-12-08',
     title: 'Prullenbak voor verwijderde huizen',
