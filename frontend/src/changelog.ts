@@ -26,6 +26,12 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.40.3',
+    date: '2026-12-08',
+    title: 'Tabbalk scrolt niet meer',
+    changes: ['De balk met tabs onder een huis geeft geen scrolbalk of schuifje meer als de tabs passen.'],
+  },
+  {
     version: '0.40.2',
     date: '2026-12-08',
     title: 'Back-ups logischer geordend',
