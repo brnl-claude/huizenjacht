@@ -157,3 +157,69 @@ def test_documents_of_a_house(tmp_path):
             client.get("/api/houses/laan-1/documenten/..%2Fhuizen%2Flaan-1.md").status_code == 404
         )
         assert client.get("/api/houses/laan-1/documenten/nope.pdf").status_code == 404
+
+
+def test_trash_keeps_everything_until_removed_for_good(tmp_path):
+    with make_client(tmp_path) as client:
+        client.post("/api/houses", json={"adres": "Laan 1", "cijfer": 8})
+        assert client.delete("/api/houses/laan-1").status_code == 204
+        assert client.get("/api/houses").json() == []
+        trash = client.get("/api/prullenbak").json()
+        assert [h["id"] for h in trash] == ["laan-1"] and trash[0]["deletedAt"]
+        back = client.post("/api/houses/laan-1/terugzetten").json()
+        assert back["deletedAt"] is None and back["mine"]["personen"]["lokaal"]["cijfer"] == 8
+        assert [h["id"] for h in client.get("/api/houses").json()] == ["laan-1"]
+        # Removing for good only works from the trash.
+        assert client.delete("/api/prullenbak/laan-1").status_code == 404
+        client.delete("/api/houses/laan-1")
+        assert client.delete("/api/prullenbak/laan-1").status_code == 204
+        assert client.get("/api/prullenbak").json() == []
+        assert client.get("/api/houses/laan-1").status_code == 404
+        # A house of your own leaves no trace, so the address is free again.
+        assert client.post("/api/houses", json={"adres": "Laan 1"}).json()["id"] == "laan-1"
+
+
+def test_report_house_in_trash_does_not_come_back(tmp_path):
+    reports = tmp_path / "reports"
+    (reports / "huizen").mkdir(parents=True)
+    report = reports / "huizen" / "laan-1.md"
+    report.write_text("# Laan 1\nVraagprijs: € 300.000\n")
+    with make_client(tmp_path, reports) as client:
+        client.post("/api/import/scan")
+        client.patch("/api/houses/laan-1", json={"status": "bezichtigd"})
+        client.delete("/api/houses/laan-1")
+        # A sync (also of a changed report) keeps it in the trash, with its answers.
+        report.write_text("# Laan 1\nVraagprijs: € 290.000\n")
+        assert client.post("/api/import/scan").json()["updated"] == 1
+        assert client.get("/api/houses").json() == []
+        trash = client.get("/api/prullenbak").json()
+        assert trash[0]["mine"] == {"status": "bezichtigd"}
+        assert trash[0]["report"]["vraagprijs"] == 290000
+        # Removed for good: the report stays in the repository, the house stays away.
+        client.delete("/api/prullenbak/laan-1")
+        client.post("/api/import/scan")
+        assert client.get("/api/houses").json() == []
+        assert client.get("/api/prullenbak").json() == []
+        assert report.exists()
+        # Once the report is gone from the repository, a new one with that name is new.
+        report.unlink()
+        client.post("/api/import/scan")
+        report.write_text("# Laan 1\nVraagprijs: € 280.000\n")
+        assert client.post("/api/import/scan").json()["created"] == 1
+        assert client.get("/api/houses/laan-1").json()["mine"] == {}
+
+
+def test_trash_live_events_and_backup(tmp_path):
+    with make_client(tmp_path) as client:
+        seen = []
+        client.app.state.events.publish = seen.append
+        client.post("/api/houses", json={"adres": "Laan 1"})
+        client.delete("/api/houses/laan-1")
+        client.patch("/api/houses/laan-1", json={"status": "afgevallen"})
+        client.post("/api/houses/laan-1/terugzetten")
+        assert [e["type"] for e in seen] == ["house", "removed", "removed", "house"]
+        client.delete("/api/houses/laan-1")
+        backup = client.get("/api/backup").json()
+        client.delete("/api/prullenbak")
+        assert client.post("/api/backup/restore", json=backup).json()["houses"] == 1
+        assert [h["id"] for h in client.get("/api/prullenbak").json()] == ["laan-1"]

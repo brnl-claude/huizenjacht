@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { BookmarkletPanel } from './Bookmarklet'
+import { Trash } from './Trash'
 import { api, type Health, type ImportResult, type InboxInfo, type ImportStatus, type Me, type NightlyBackups, type StorageUsage } from './api'
 import { countText, filesBytes, formatBytes, STORAGE_CATEGORIES, storageShares } from './storage'
 import { applyUpdate, checkForUpdate, useUpdateReady } from './appUpdate'
@@ -45,6 +46,10 @@ export function SettingsPage({ section, health }: { section: string | null; heal
     api.me().then(setMe).catch(() => undefined)
   }, [])
   const items = template.reduce((n, c) => n + c.items.length, 0)
+  const [trashCount, setTrashCount] = useState<number | null>(null)
+  useEffect(() => {
+    if (!section) api.trash().then((list) => setTrashCount(list.length), () => undefined)
+  }, [section])
   const sections: Section[] = [
     {
       id: 'weergave',
@@ -56,6 +61,12 @@ export function SettingsPage({ section, health }: { section: string | null; heal
     { id: 'rapporten', title: 'Rapporten importeren', icon: FileUp, summary: 'Uit de rapporten-repo of uploaden' },
     { id: 'bladwijzer', title: 'Bladwijzer voor Funda', icon: Bookmark, summary: 'Advertenties met foto\'s naar de app sturen' },
     { id: 'gegevens', title: 'Gegevens en back-up', icon: Database, summary: `${houses.length} huizen` },
+    {
+      id: 'prullenbak',
+      title: 'Prullenbak',
+      icon: Trash2,
+      summary: trashCount === null ? 'Verwijderde huizen' : trashCount === 1 ? '1 huis' : trashCount ? `${trashCount} huizen` : 'Leeg',
+    },
     ...(me?.mode === 'oidc'
       ? [{ id: 'account', title: 'Account', icon: UserRound, summary: me.user?.name || me.user?.email || 'Ingelogd' }]
       : []),
@@ -98,6 +109,7 @@ export function SettingsPage({ section, health }: { section: string | null; heal
       {shown.id === 'rapporten' && <Reports />}
       {shown.id === 'bladwijzer' && <BookmarkletPanel />}
       {shown.id === 'gegevens' && <Data me={me} />}
+      {shown.id === 'prullenbak' && <Trash />}
       {shown.id === 'account' && me && <Account me={me} />}
       {shown.id === 'account' && me && <Devices />}
       {shown.id === 'over' && <About health={health} />}

@@ -254,6 +254,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRecords((list) => list.filter((r) => r.id !== id))
         setPending(dropPending(pendingRef.current, id))
         setCompare((c) => c.filter((x) => x !== id))
+        notify('In de prullenbak gezet. Terugzetten kan onder Instellingen → Prullenbak.')
       } catch (e) {
         notify(message(e), 'error')
       }

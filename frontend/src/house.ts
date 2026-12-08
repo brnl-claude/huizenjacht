@@ -169,6 +169,8 @@ export type HouseRecord = {
   mine: Mine
   createdAt: string
   updatedAt: string
+  /** In the trash since (0.41.0); null or missing when in use. */
+  deletedAt?: string | null
   listing?: Listing | null
   /** Photos, videos and voice memos, shared by everyone. */
   media?: Media[]
