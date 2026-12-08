@@ -166,6 +166,9 @@ export function HousePage({ id, tab, query = null }: { id: string; tab: string |
           <ArrowLeft size={18} /> Alle huizen
         </a>
         <p>Dit huis bestaat niet (meer).</p>
+        <p className="muted small">
+          Misschien staat het in de <a href="#/instellingen/prullenbak">prullenbak</a>.
+        </p>
       </div>
     )
   }
@@ -369,14 +372,9 @@ function DeleteHouse({ house }: { house: House }) {
       aria-label="Huis verwijderen"
       title="Huis verwijderen"
       onClick={() => {
-        const text =
-          house.record.source === 'report-dir'
-            ? 'Dit huis verwijderen? Je notities en checklist gaan verloren. Staat het rapport nog in de rapporten-repo, dan komt het huis bij de volgende synchronisatie terug. Wil je het alleen uit beeld, zet de status dan op Afgevallen.'
-            : 'Dit huis en je notities en checklist verwijderen?'
-        if (confirm(text)) {
-          void remove(house.id)
-          navigate('#/')
-        }
+        // The trash keeps everything, so no question first (0.41.0).
+        void remove(house.id)
+        navigate('#/')
       }}
     >
       <Trash2 size={16} /> <span className="hide-small">Huis verwijderen</span>

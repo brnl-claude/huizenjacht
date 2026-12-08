@@ -45,6 +45,9 @@ def test_photo_on_a_checklist_item_and_in_general(tmp_path):
         assert client.delete(f"/api/media/{memo['id']}").status_code == 204
         assert client.get(f"/api/media/{memo['id']}").status_code == 404
         assert client.delete(f"/api/houses/{house}").status_code == 204
+        # In the trash the files stay; removing it for good removes them.
+        assert client.get(f"/api/media/{photo['id']}").status_code == 200
+        assert client.delete(f"/api/prullenbak/{house}").status_code == 204
         assert list(media_dir(tmp_path).iterdir()) == []
 
 
@@ -155,6 +158,7 @@ def test_disk_usage_and_full_backup(tmp_path):
 
         # Everything gone, then back from the ZIP.
         client.delete(f"/api/houses/{house}")
+        client.delete(f"/api/prullenbak/{house}")
         assert not (media_dir(tmp_path) / photo["id"]).exists()
         restored = client.post(
             "/api/backup/restore/volledig",
