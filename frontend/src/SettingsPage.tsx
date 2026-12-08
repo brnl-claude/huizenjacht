@@ -684,11 +684,13 @@ function Data({ me }: { me: Me | null }) {
       </>
     )
   }
+  // Automatic first (what the server already keeps), then by hand: download, then restore a file.
   return (
     <>
       <Storage />
+      <Nightly />
       <section className="panel">
-        <h2>Back-up downloaden</h2>
+        <h2>Zelf een back-up downloaden</h2>
         <div className="backup-choice" role="radiogroup" aria-label="Wat zit er in de back-up">
           <label className={withFiles ? 'chosen' : ''}>
             <input type="radio" name="backup" checked={withFiles} onChange={() => setWithFiles(true)} />
@@ -715,11 +717,11 @@ function Data({ me }: { me: Me | null }) {
           <Download size={18} /> {withFiles ? 'Alles downloaden' : 'Gegevens downloaden'}
         </a>
       </section>
-      <Nightly />
       <section className="panel">
-        <h2>Back-up terugzetten</h2>
+        <h2>Back-up uit een bestand terugzetten</h2>
         <p className="muted small">
-          Vervangt alle huizen en instellingen door die uit de back-up. Met een ZIP komen ook de foto’s, video’s,
+          Voor een back-up die je zelf hebt gedownload. Vervangt alle huizen en instellingen door die uit de
+          back-up. Met een ZIP komen ook de foto’s, video’s,
           spraakmemo’s en advertenties terug. Documenten haalt de app weer uit de rapporten-repo.
         </p>
         <button className="btn btn-ghost" disabled={restoring} onClick={() => input.current?.click()}>
