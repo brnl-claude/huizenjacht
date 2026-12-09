@@ -34,7 +34,9 @@ export const CHANGELOG: Release[] = [
       'Met de muis kun je de foto\'s opzij slepen; ook de pijltjestoetsen werken.',
       'Bij Delen zonder inloggen deel je de link met de knop Delen… via het deelmenu van Android, nu ook in de app zonder Chrome.',
     ],
-    android: ['Delen… bij Delen zonder inloggen opent het deelmenu van Android, ook als de app zonder Chrome draait.'],
+    android: [
+      'Delen… bij Delen zonder inloggen opent het deelmenu van Android, ook als de app zonder Chrome draait.',
+    ],
   },
   {
     version: '0.41.1',
