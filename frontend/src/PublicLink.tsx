@@ -3,6 +3,7 @@ import { Copy, RefreshCw, Share2, Trash2 } from 'lucide-react'
 import { api, type PublicLink } from './api'
 import { displayAddress, type House } from './house'
 import { Dialog } from './NewHouseDialog'
+import { canShareLink, shareLink } from './shareLink'
 import { useStore } from './store'
 
 /** Share a house with someone who has no account: a read-only page behind a long random link.
@@ -56,11 +57,8 @@ export function PublicLinkDialog({ house, onClose }: { house: House; onClose: ()
             </button>
           </div>
           <div className="form-actions public-actions">
-            {'share' in navigator && (
-              <button
-                className="btn"
-                onClick={() => navigator.share({ title: displayAddress(house), url }).catch(() => {})}
-              >
+            {canShareLink() && (
+              <button className="btn" onClick={() => shareLink(displayAddress(house), url).catch(() => {})}>
                 <Share2 size={16} /> Delen…
               </button>
             )}

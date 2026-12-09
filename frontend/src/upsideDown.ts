@@ -28,11 +28,11 @@ type State = { on: boolean }
 
 type AndroidBridge = { postMessage(message: string): void }
 
-function bridge(): AndroidBridge | undefined {
+export function bridge(): AndroidBridge | undefined {
   return (window as unknown as { HuizenjachtAndroid?: AndroidBridge }).HuizenjachtAndroid
 }
 
-function inWebView(): boolean {
+export function inWebView(): boolean {
   return /HuizenjachtAndroid\//.test(navigator.userAgent)
 }
 
