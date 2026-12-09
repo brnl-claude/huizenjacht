@@ -7,6 +7,8 @@ photos of the listing. Never shown: the tabs Checklist and Mijn beoordeling (not
 the bid, the viewing), own photos, videos and memos, documents, and who the owners are.
 """
 
+import base64
+import hashlib
 import html
 import json
 import re
@@ -57,6 +59,68 @@ EDITABLE = (
 )
 MAX_PHOTOS = 40
 
+# The only script on the page, allowed by its hash: arrows, counter and mouse drag for the
+# photo strip. The page works without it.
+SCRIPT = """
+document.querySelectorAll('.strip').forEach(function (strip) {
+  var box = strip.querySelector('.photos');
+  var prev = strip.querySelector('.prev'), next = strip.querySelector('.next');
+  var count = strip.querySelector('.count');
+  var imgs = box.querySelectorAll('img');
+  prev.hidden = next.hidden = false;
+  function step() { return imgs[0].getBoundingClientRect().width + 8; }
+  function update() {
+    var max = box.scrollWidth - box.clientWidth;
+    prev.disabled = box.scrollLeft <= 2;
+    next.disabled = box.scrollLeft >= max - 2;
+    var n = Math.round(box.scrollLeft / step());
+    if (box.scrollLeft >= max - 2) n = imgs.length - 1;
+    count.textContent = (Math.min(n, imgs.length - 1) + 1) + ' / ' + imgs.length;
+  }
+  prev.onclick = function () { box.scrollBy({left: -step(), behavior: 'smooth'}); };
+  next.onclick = function () { box.scrollBy({left: step(), behavior: 'smooth'}); };
+  box.addEventListener('scroll', update, {passive: true});
+  window.addEventListener('resize', update);
+  box.addEventListener('keydown', function (ev) {
+    if (ev.key === 'ArrowLeft') { prev.onclick(); ev.preventDefault(); }
+    if (ev.key === 'ArrowRight') { next.onclick(); ev.preventDefault(); }
+  });
+  var start = null, moved = false;
+  box.addEventListener('dragstart', function (ev) { ev.preventDefault(); });
+  box.addEventListener('pointerdown', function (ev) {
+    if (ev.pointerType !== 'mouse' || ev.button !== 0) return;
+    start = {x: ev.clientX, left: box.scrollLeft, id: ev.pointerId};
+    moved = false;
+  });
+  box.addEventListener('pointermove', function (ev) {
+    if (!start) return;
+    var dx = ev.clientX - start.x;
+    if (!moved && Math.abs(dx) > 5) {
+      moved = true;
+      box.setPointerCapture(start.id);
+      box.classList.add('dragging');
+    }
+    if (moved) box.scrollLeft = start.left - dx;
+  });
+  function end() {
+    if (!start) return;
+    start = null;
+    if (!moved) return;
+    var n = Math.round(box.scrollLeft / step());
+    box.classList.remove('dragging');
+    box.scrollTo({left: n * step(), behavior: 'smooth'});
+  }
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  // A drag is not a click on the photo under the mouse.
+  box.addEventListener('click', function (ev) {
+    if (moved) { ev.preventDefault(); ev.stopPropagation(); moved = false; }
+  }, true);
+  update();
+});
+"""
+SCRIPT_HASH = "sha256-" + base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
+
 HEADERS = {
     "Cache-Control": "private, no-store",
     "Referrer-Policy": "no-referrer",
@@ -68,6 +132,7 @@ PAGE_HEADERS = {
     # Photos may come from the listing site when it refused the server (a redirect).
     "Content-Security-Policy": (
         "default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline';"
+        f" script-src '{SCRIPT_HASH}';"
         " frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     ),
 }
@@ -322,7 +387,21 @@ def page(
             f"<img src='/gedeeld/{e(token)}/foto/{n}' alt='Foto {n + 1}' loading='lazy'>"
             for n in range(min(photos, MAX_PHOTOS))
         )
-        parts.append(f"<div class='photos'>{imgs}</div>")
+        count = min(photos, MAX_PHOTOS)
+        if count > 1:
+            # Arrows and a counter show there are more photos; SCRIPT makes them work
+            # and lets a mouse drag the strip. Without the script it still scrolls.
+            parts.append(
+                "<div class='strip'>"
+                f"<div class='photos' tabindex='0' aria-label='Foto\u2019s'>{imgs}</div>"
+                "<button type='button' class='arrow prev' aria-label='Vorige foto' hidden>"
+                "\u2039</button>"
+                "<button type='button' class='arrow next' aria-label='Volgende foto' hidden>"
+                "\u203a</button>"
+                f"<span class='count' aria-hidden='true'>1 / {count}</span></div>"
+            )
+        else:
+            parts.append(f"<div class='photos'>{imgs}</div>")
     body = str(house.get("reportBody") or "").strip()
     body, found = split_abbreviations(body)
     report = abbreviate(_markdown(body), found) if body else ""
@@ -462,7 +541,7 @@ def _document(title: str, body: str, head: str = "") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark"><title>{html.escape(title)}</title>
-<style>{STYLE}</style></head><body><main>{body}</main></body></html>"""
+<style>{STYLE}</style></head><body><main>{body}</main><script>{SCRIPT}</script></body></html>"""
 
 
 STYLE = """
@@ -480,6 +559,20 @@ h3{font-size:1rem;margin:14px 0 4px}.muted{color:var(--muted);margin:4px 0 0}
 border-radius:12px}.photos img{flex:0 0 100%;width:100%;aspect-ratio:3/2;object-fit:cover;
 scroll-snap-align:start;border-radius:12px;background:var(--line)}
 @media (min-width:700px){.photos img{flex-basis:70%;max-height:60vh}}
+.strip{position:relative;margin-bottom:16px}.strip .photos{margin:0;cursor:grab;
+scrollbar-width:thin}.strip .photos img{flex-basis:88%;width:88%;user-select:none;
+-webkit-user-drag:none}
+@media (min-width:700px){.strip .photos img{flex-basis:70%;width:70%}}
+.strip .photos:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.strip .photos.dragging{cursor:grabbing;scroll-snap-type:none}
+.arrow{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;
+border-radius:50%;background:rgb(255 255 255/92%);color:#2b2b2b;font-size:2rem;line-height:1;
+padding:0 0 4px;cursor:pointer;box-shadow:0 2px 8px rgb(0 0 0/30%)}
+.arrow:hover{background:#fff}.arrow:focus-visible{outline:2px solid var(--link)}
+.arrow:disabled{opacity:0;pointer-events:none}.arrow[hidden]{display:none}
+.prev{left:10px}.next{right:10px}
+.count{position:absolute;left:10px;bottom:10px;background:rgb(0 0 0/60%);color:#fff;
+font-size:.8rem;font-weight:600;padding:2px 10px;border-radius:999px;pointer-events:none}
 dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px 20px;margin:0}
 dt{color:var(--muted);font-size:.85rem}dd{margin:0;font-weight:600}
 ul{margin:0;padding-left:1.2rem}ul.plus li::marker{content:"+  ";color:var(--plus)}
