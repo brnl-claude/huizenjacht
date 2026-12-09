@@ -26,6 +26,14 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '0.42.1',
+    date: '2026-12-09',
+    title: 'Delen als eerste knop op de telefoon',
+    changes: [
+      'Bij Delen zonder inloggen is Delen… op de telefoon nu de opvallende knop, met Kopieer ernaast; op de computer staat alleen Kopieer.',
+    ],
+  },
+  {
     version: '0.42.0',
     date: '2026-12-09',
     title: 'Foto\'s bladeren in een gedeelde link',

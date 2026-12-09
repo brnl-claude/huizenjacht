@@ -3932,6 +3932,17 @@ a[aria-label],
   background: var(--bg);
   color: var(--text);
 }
+.public-url.with-share {
+  flex-wrap: wrap;
+}
+/* On a phone that can share, the link gets its own line and Delen… and Kopieer share the next. */
+.public-url.with-share input {
+  flex-basis: 100%;
+}
+.public-url.with-share .btn {
+  flex: 1 1 0;
+  justify-content: center;
+}
 .public-actions {
   flex-wrap: wrap;
   margin-top: 12px;

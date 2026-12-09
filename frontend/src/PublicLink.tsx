@@ -32,6 +32,8 @@ export function PublicLinkDialog({ house, onClose }: { house: House; onClose: ()
       .finally(() => setBusy(false))
   }
   const save = (nieuw = false) => run(() => api.savePublicLink(house.id, nieuw))
+  // On a phone sharing is what you'll want, so Delen… comes first; on a computer only Kopieer.
+  const canShare = canShareLink() && matchMedia('(pointer: coarse)').matches
   const url = link ? `${location.origin}${link.path}` : ''
   const copy = () =>
     navigator.clipboard
@@ -50,18 +52,21 @@ export function PublicLinkDialog({ house, onClose }: { house: House; onClose: ()
         <p className="muted">Laden…</p>
       ) : link ? (
         <>
-          <div className="public-url">
+          <div className={`public-url${canShare ? ' with-share' : ''}`}>
             <input readOnly value={url} aria-label="Publieke link" onFocus={(e) => e.target.select()} />
-            <button className="btn btn-primary" onClick={copy}>
+            {canShare && (
+              <button
+                className="btn btn-primary"
+                onClick={() => shareLink(displayAddress(house), url).catch(() => {})}
+              >
+                <Share2 size={16} /> Delen…
+              </button>
+            )}
+            <button className={canShare ? 'btn' : 'btn btn-primary'} onClick={copy}>
               <Copy size={16} /> Kopieer
             </button>
           </div>
           <div className="form-actions public-actions">
-            {canShareLink() && (
-              <button className="btn" onClick={() => shareLink(displayAddress(house), url).catch(() => {})}>
-                <Share2 size={16} /> Delen…
-              </button>
-            )}
             <a className="btn btn-ghost" href={url} target="_blank" rel="noreferrer">
               Bekijk
             </a>
