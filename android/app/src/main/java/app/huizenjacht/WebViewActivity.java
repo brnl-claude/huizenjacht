@@ -55,6 +55,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 /**
  * Huizenjacht in the app's own WebView, for devices without a browser that supports Trusted
  * Web Activities (see LauncherActivity). It keeps its own cookies, so you log in once inside
@@ -230,6 +233,8 @@ public class WebViewActivity extends Activity {
                             boolean on = UpsideDown.MESSAGE_ON.equals(data);
                             UpsideDown.save(this, on);
                             setRequestedOrientation(UpsideDown.activityOrientation(on));
+                        } else if (data != null && data.startsWith(SHARE_PREFIX)) {
+                            share(data.substring(SHARE_PREFIX.length()));
                         } else {
                             mInnerScrolled = "inner-scrolled".equals(data);
                         }
@@ -643,6 +648,27 @@ public class WebViewActivity extends Activity {
         if (current == null) return false;
         String host = Uri.parse(current).getHost();
         return host != null && host.equalsIgnoreCase(url.getHost());
+    }
+
+    // The page's Delen button: Android's share menu for a link, as navigator.share does in
+    // Chrome. The message is "delen:" + {"title": ..., "url": ...}.
+    static final String SHARE_PREFIX = "delen:";
+
+    private void share(String json) {
+        try {
+            JSONObject message = new JSONObject(json);
+            String url = message.getString("url");
+            String scheme = Uri.parse(url).getScheme();
+            if (!"https".equals(scheme) && !"http".equals(scheme)) return;
+            String title = message.optString("title", "");
+            Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, url);
+            if (!title.isEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, title);
+            startActivity(Intent.createChooser(send, title.isEmpty() ? null : title));
+        } catch (JSONException | ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.noAppForLink, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openOutside(Uri url) {
