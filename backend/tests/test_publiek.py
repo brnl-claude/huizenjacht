@@ -27,11 +27,14 @@ def test_public_link_shows_overview_and_report_only(tmp_path):
         assert "Laan 1" in text and "€ 300.000" in text and "1932" in text
         assert "Ruim en licht." in text and "Tuin op het zuiden" in text
         assert "Het dak is <strong>oud</strong>." in text
-        assert "<script>" not in text and 'href="javascript' not in text
+        assert "<script>alert" not in text and 'href="javascript' not in text
         assert "Geheime notitie" not in text
         assert "https://www.google.com/maps/search/?api=1&amp;query=Laan%201%2C%20Utrecht" in text
         assert res.headers["x-robots-tag"].startswith("noindex")
-        assert "default-src 'none'" in res.headers["content-security-policy"]
+        csp = res.headers["content-security-policy"]
+        assert "default-src 'none'" in csp
+        # Only the page's own script runs, by its hash.
+        assert "script-src 'sha256-" in csp and "unsafe-inline' ;" not in csp
         assert client.put("/api/houses/laan-1/publiek", json={}).json()["token"] == link["token"]
 
 
